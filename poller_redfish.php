@@ -125,7 +125,30 @@ try {
 		proc_close($redfish_child);
 	}
 
-	$redfish_health->saveRunFinish($redfish_poller, $redfish_result['bmcs'], time(), microtime(true) - $redfish_t0);
+	$redfish_finished = time();
+	$redfish_duration = microtime(true) - $redfish_t0;
+	$redfish_health->saveRunFinish($redfish_poller, $redfish_result['bmcs'], $redfish_finished, $redfish_duration);
+
+	$redfish_main = $redfish_poller > 1 ? redfish_main_connection() : false;
+
+	if ($redfish_main !== false) {
+		try {
+			$redfish_main_health = new \Somethingwithproof\Redfish\HealthRepository($redfish_main);
+			$redfish_main_health->saveRun($redfish_poller, array(
+				'run_started'   => $redfish_started,
+				'run_finished'  => $redfish_finished,
+				'run_duration'  => $redfish_duration,
+				'bmcs'          => $redfish_result['bmcs'],
+				'collected'     => $redfish_result['collected'],
+				'skipped'       => $redfish_result['skipped'],
+				'requests'      => $redfish_result['requests'],
+				'workers'       => $redfish_settings->workers,
+				'stopped_early' => $redfish_result['stopped_early'],
+			));
+		} catch (\Throwable $e) {
+			cacti_log('WARNING: Could not mirror remote collector run stats for poller ' . $redfish_poller . ' to main database', false, 'REDFISH');
+		}
+	}
 } finally {
 	unregister_process('redfish', 'collector', $redfish_poller);
 }
