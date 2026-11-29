@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: cf31b9f80d6c00020bbe08e80951d4de1c910793911d040ae7a66b54e8a2eaf0 -->
+<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -35,7 +35,7 @@
 ### Підсумок потужності стійки
 
 - **Реєстр стійок.** Версія схеми 3 додає `plugin_redfish_rack` (унікальне поєднання `(site_id, name)`, необов'язкове `power_budget_watts`, `min_coverage_pct` зі значенням за замовчуванням `80` та примітки) і `plugin_redfish_rack_member` (щонайбільше одне призначення стійки на `host_id`, необов'язкові `bmc_id` та `unit_position`, автоматично видаляється при видаленні пристрою Cacti).
-- **Підсумки із захистом за покриттям.** `RackPowerSummary` підсумовує свіжі показники `power_watts` учасників із локального кешу та обчислює використання бюджету й запас потужності. Коли покриття учасників, що звітують, падає нижче `min_coverage_pct`, значення `power_watts`, `utilization_pct` і `headroom_watts` повертають `U`, щоб збої збирача ніколи не виглядали як падіння потужності стійки.
+- **Підсумки із захистом за покриттям.** `RackPowerSummary` підсумовує свіжі показники `power_watts` учасників, що звітують, та обчислює використання бюджету й запас потужності. Коли покриття учасників, що звітують, падає нижче `min_coverage_pct`, значення `power_watts`, `utilization_pct` і `headroom_watts` повертають `U`, щоб приховати ненадійні підсумки. На рівні порогу або вище нього `power_watts` підсумовує лише учасників, що звітують, тому відсутні показники можуть зменшувати повідомлений підсумок, а `coverage_pct` показує неповне покриття (щоб вимагати всіх учасників, установіть `min_coverage_pct` у `100`).
 - **Вхідні дані сервера сценаріїв, готові для Thold.** `scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) повертає `power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting` і `coverage_pct` лише з локального кешу.
 
 ### Інтеграція з Cacti Maint
@@ -68,18 +68,20 @@
 Запускайте з кореневого каталогу Cacti з PHP 8.2 або новішої версії:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## Ролі доступу

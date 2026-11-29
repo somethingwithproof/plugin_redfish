@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: cf31b9f80d6c00020bbe08e80951d4de1c910793911d040ae7a66b54e8a2eaf0 -->
+<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](README.md)
@@ -34,8 +34,8 @@ I-plugin ye-Cacti 1.2 eletha ukudonsa kwamandla kweseva, izinga lokushisa elinge
 
 ### Ukuhlanganiswa kwamandla ereki
 
-- **Irekhodi lereki.** Inguqulo yesikima yesi-3 yengeza i-`plugin_redfish_rack` (eyingqayizivele `(site_id, name)`, okokuzikhethela `power_budget_watts`, i-`min_coverage_pct` ezenzakalela ku-`80`, namanothi) ne-`plugin_redfish_rack_member` (okungenani ukwabelwa okukodwa kwereki nge-`host_id` ngayinye, okokuzikhethela `bmc_id` ne-`unit_position`, kusushwa ngokuzenzakalelayo uma idivayisi ye-Cacti isuswa).
-- **Isamba esivikelwe ukumbozwa.** I-`RackPowerSummary` ihlanganisa ukufundwa okusha kwe-`power_watts` kwamalungu kusuka kunqolobane yendawo futhi ibale ukusetshenziswa kwesabelomali nesikhala esisele. Uma ukumbozwa kwamalungu abikayo kwehla ngaphansi kwe-`min_coverage_pct`, i-`power_watts`, `utilization_pct`, ne-`headroom_watts` zibuyisela u-`U` ukuze ukuhluleka komqoqi kungaze kubonakale njengokwehla kwamandla ereki.
+- **Irekhodi lereki.** Inguqulo yesikima yesi-3 yengeza i-`plugin_redfish_rack` (eyingqayizivele `(site_id, name)`, okokuzikhethela `power_budget_watts`, i-`min_coverage_pct` ezenzakalela ku-`80`, namanothi) ne-`plugin_redfish_rack_member` (okungadluli ukwabelwa okukodwa kwereki nge-`host_id` ngayinye, okokuzikhethela `bmc_id` ne-`unit_position`, kusushwa ngokuzenzakalelayo uma idivayisi ye-Cacti isuswa).
+- **Isamba esivikelwe ukumbozwa.** I-`RackPowerSummary` ihlanganisa ukufundwa okusha kwe-`power_watts` kwamalungu abikayo futhi ibale ukusetshenziswa kwesabelomali nesikhala esisele. Uma ukumbozwa kwamalungu abikayo kwehla ngaphansi kwe-`min_coverage_pct`, i-`power_watts`, `utilization_pct`, ne-`headroom_watts` zibuyisela u-`U` ukucindezela izamba ezingathembekile. Uma ukumbozwa kulingana noma kungaphezu komkhawulo, i-`power_watts` ihlanganisa amalungu abikayo kuphela, ngakho ukufundwa okungekho kungehlisa isamba esibikiwe ngenkathi i-`coverage_pct` ibonisa ukumbozwa okungaphelele (setha i-`min_coverage_pct` ku-`100` ukuze kudinge wonke amalungu).
 - **Okokufaka kweseva yesikripthi okulungele i-Thold.** I-`scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) ibuyisela i-`power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting`, ne-`coverage_pct` kusuka kunqolobane yendawo kuphela.
 
 ### Ukuhlanganiswa kwe-Cacti Maint
@@ -68,18 +68,20 @@ I-plugin ye-Cacti 1.2 eletha ukudonsa kwamandla kweseva, izinga lokushisa elinge
 Sebenzisa kusuka ohlwini lwempande lwe-Cacti nge-PHP 8.2 noma eyakamuva:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## Izindima zokufinyelela
@@ -92,7 +94,7 @@ php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
 
 Ngemva kokukopisha amafayela okuthuthukisa, vula ikhasi le-Plugins njengomlawuli ukuze ubhalise izindawo. Yabela indawo ye-Operator ngokusobala ngaphansi kwe-**Configuration > Users** noma amaqembu abasebenzisi. Ukuthuthukisa kugcina ama-ID nezimvume zezindawo ze-View ne-Admin ezikhona. Ukufinyelela kwe-Admin kudla ifa lokufinyelela kwe-Operator, futhi ukufinyelela kwe-Operator kudla ifa lokufinyelela kwe-View esicelweni ngasinye; lokhu akwengezi izimvume ezigciniwe kubasebenzisi noma emaqenjini. Izilungiselelo ze-plugin zidinga futhi ukufinyelela kwe-Redfish Admin ngaphezu kwemvume ye-Settings ye-Cacti.
 
-Izimvume zamadivayisi e-Cacti zikhawulela imigqa nezenzo ezitholakalayo kumsebenzisi ngamunye; izinto ezingamaphiwe zidinga umlawuli. Abasebenzisi bangakhulula ukubanjwa kokuqoqwa ku-BMC evunyelwe ekusebenzeni okulandelayo okuhleliwe. Izifakazelo, ukucushwa, ukumaphwa, ukususwa, nezinye izinguquko zokuphatha kuhlala emakhasini okuphatha. Izivumo zihlala kuphela eseshinini yomsebenzisi yamanje, okungenani ihora elilodwa futhi kuphela uma okufanayo okubukiwe kuhlala kukusha. Ukubuka okusha noma okushintshiwe kuyazenza zingasebenzi. Azilokothi zimake isilinganiso esehlulekile njengesisempilweni noma zicindezele izexwayiso.
+Izimvume zamadivayisi e-Cacti zikhawulela imigqa nezenzo ezitholakalayo kumsebenzisi ngamunye; izinto ezingamaphiwe zidinga umlawuli. Abasebenzisi bangakhulula ukubanjwa kokuqoqwa ku-BMC evunyelwe ekusebenzeni okulandelayo okuhleliwe. Izifakazelo, ukucushwa, ukumaphwa, ukususwa, nezinye izinguquko zokuphatha kuhlala emakhasini okuphatha. Izivumo zihlala kuphela eseshinini yomsebenzisi yamanje, okungadluli ihora elilodwa futhi kuphela uma okufanayo okubukiwe kuhlala kukusha. Ukubuka okusha noma okushintshiwe kuyazenza zingasebenzi. Azilokothi zimake isilinganiso esehlulekile njengesisempilweni noma zicindezele izexwayiso.
 
 ## Kungani
 

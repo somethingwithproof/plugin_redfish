@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: cf31b9f80d6c00020bbe08e80951d4de1c910793911d040ae7a66b54e8a2eaf0 -->
+<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -35,7 +35,7 @@
 ### סיכום הספק ברמת ארון
 
 - **רישום ארונות.** גרסה 3 של הסכמה מוסיפה את `plugin_redfish_rack` (`(site_id, name)` ייחודי, שדה אופציונלי `power_budget_watts`, `min_coverage_pct` שברירת המחדל שלו `80` והערות) ואת `plugin_redfish_rack_member` (לכל היותר שיוך ארון אחד לכל `host_id`, שדות אופציונליים `bmc_id` ו-`unit_position`, הנמחק אוטומטית בעת מחיקת התקן Cacti).
-- **סכומים מוגני כיסוי.** `RackPowerSummary` מסכם קריאות `power_watts` עדכניות של חברים מהמטמון המקומי ומחשב ניצולת תקציב ומרווח פנוי (headroom). כאשר כיסוי החברים המדווחים יורד מתחת ל-`min_coverage_pct`, השדות `power_watts`, `utilization_pct` ו-`headroom_watts` מחזירים `U` כדי שתקלות אוסף לעולם לא ייראו כירידה בהספק הארון.
+- **סכומים מוגני כיסוי.** `RackPowerSummary` מסכם קריאות `power_watts` עדכניות מהחברים המדווחים ומחשב ניצולת תקציב ומרווח פנוי (headroom). כאשר כיסוי החברים המדווחים יורד מתחת ל-`min_coverage_pct`, השדות `power_watts`, `utilization_pct` ו-`headroom_watts` מחזירים `U` כדי להסתיר סכומים בלתי אמינים. בערך הסף או מעליו, `power_watts` מסכם רק את החברים המדווחים, כך שקריאות חסרות עלולות להפחית את הסכום המדווח בעוד `coverage_pct` מצביע על כיסוי חלקי (הגדירו `min_coverage_pct` ל-`100` כדי לדרוש את כל החברים).
 - **קלט שרת סקריפטים מוכן ל-Thold.** `scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) מחזיר `power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting` ו-`coverage_pct` מהמטמון המקומי בלבד.
 
 ### אינטגרציה עם Cacti Maint
@@ -68,18 +68,20 @@
 יש להריץ מתיקיית השורש של Cacti עם PHP 8.2 ומעלה:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## תפקידי גישה

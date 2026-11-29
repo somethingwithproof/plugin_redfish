@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: cf31b9f80d6c00020bbe08e80951d4de1c910793911d040ae7a66b54e8a2eaf0 -->
+<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -35,7 +35,7 @@ Kordhin Cacti 1.2 ah oo ka keenta isticmaalka korontada serfarka, heerkulka soo-
 ### Isku-darka korontada raagga
 
 - **Diiwaanka raagga.** Qaab-dhismeedka nooca 3aad wuxuu ku daraa `plugin_redfish_rack` (`(site_id, name)` gaar ah, `power_budget_watts` ikhtiyaar ah, `min_coverage_pct` oo si caadi ah u ah `80`, iyo qoraallo) iyo `plugin_redfish_rack_member` (ugu badnaan hal meelayn raag ah `host_id` kasta, `bmc_id` iyo `unit_position` ikhtiyaar ah, oo si toos ah looga saaro marka aalad Cacti ah la tirtiro).
-- **Wadarta lagu ilaaliyay daboolista.** `RackPowerSummary` waxay isku dartaa akhrisyada cusub ee `power_watts` ee xubnaha ee ka yimid kaydka maxalliga ah waxayna xisaabisaa isticmaalka miisaaniyadda iyo bannaan-u-helidda (headroom). Marka daboolista xubnaha warbixinaya ay ka hoos marto `min_coverage_pct`, `power_watts`, `utilization_pct`, iyo `headroom_watts` waxay soo celiyaan `U` si fashilka ururiyuhu uusan weligiis ugu muuqan hoos u dhac ku yimid korontada raagga.
+- **Wadarta lagu ilaaliyay daboolista.** `RackPowerSummary` waxay isku dartaa akhrisyada cusub ee `power_watts` ee xubnaha warbixinaya waxayna xisaabisaa isticmaalka miisaaniyadda iyo bannaan-u-helidda (headroom). Marka daboolista xubnaha warbixinaya ay ka hoos marto `min_coverage_pct`, `power_watts`, `utilization_pct`, iyo `headroom_watts` waxay soo celiyaan `U` si loo joojiyo wadar aan la isku halayn karin. Marka ay gaarto ama ka sarrayso xadkaas, `power_watts` waxay isku dartaa xubnaha warbixinaya oo keliya, sidaas darteed akhrisyada maqan waxay yareyn karaan wadarta la soo sheego iyadoo `coverage_pct` ay muujinayso daboolis aan dhammaystirnayn (ku deji `min_coverage_pct` ilaa `100` si aad ugu baahato dhammaan xubnaha).
 - **Gelinta script server ee diyaar u ah Thold.** `scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) waxay ka soo celisaa `power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting`, iyo `coverage_pct` kaydka maxalliga ah oo keliya.
 
 ### Is-dhexgalka Cacti Maint
@@ -68,18 +68,20 @@ Kordhin Cacti 1.2 ah oo ka keenta isticmaalka korontada serfarka, heerkulka soo-
 Ka socodsii galka xididka Cacti adigoo adeegsanaya PHP 8.2 ama ka dambeeya:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## Doorka gelitaanka

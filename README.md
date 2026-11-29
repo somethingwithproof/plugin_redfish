@@ -33,7 +33,7 @@ A Cacti 1.2 plugin that brings server power draw, inlet temperature, fan state, 
 ### Rack power rollup
 
 - **Rack registry.** Schema version 3 adds `plugin_redfish_rack` (unique `(site_id, name)`, optional `power_budget_watts`, `min_coverage_pct` defaulting to `80`, and notes) and `plugin_redfish_rack_member` (at most one rack assignment per `host_id`, optional `bmc_id` and `unit_position`, automatically removed when a Cacti device is deleted).
-- **Coverage-guarded totals.** `RackPowerSummary` sums fresh member `power_watts` readings from the local cache and calculates budget utilization and headroom. When reporting member coverage drops below `min_coverage_pct`, `power_watts`, `utilization_pct`, and `headroom_watts` return `U` so collector failures never appear as a drop in rack power.
+- **Coverage-guarded totals.** `RackPowerSummary` sums fresh `power_watts` readings from reporting members and calculates budget utilization and headroom. When reporting member coverage falls below `min_coverage_pct`, `power_watts`, `utilization_pct`, and `headroom_watts` return `U` to suppress unreliable totals. At or above the threshold, `power_watts` sums only reporting members, so missing readings can reduce the reported total while `coverage_pct` indicates incomplete coverage (set `min_coverage_pct` to `100` to require all members).
 - **Thold-ready script server input.** `scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) returns `power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting`, and `coverage_pct` from the local cache only.
 
 ### Cacti Maint integration
@@ -44,7 +44,7 @@ A Cacti 1.2 plugin that brings server power draw, inlet temperature, fan state, 
 ### Remote data collectors
 
 - `INFO` declares `remote_collect:1`. BMCs accept any `poller_id >= 1`, and `poller_redfish.php --poller=N` collects only enabled BMCs assigned to that poller.
-- **`replicate_out` hook.** Replicates only non-secret configuration tables scoped to the target remote poller via `replicate_out_table()`: `plugin_redfish_bmc`, `plugin_redfish_credential` metadata (no ciphertext), `plugin_redfish_rack`, and `plugin_redfish_rack_member`. `plugin_redfish_secret` is not replicated, and vault key files remain strictly local on each poller.
+- **`replicate_out` hook.** Replicates only non-secret configuration tables scoped to the target remote poller via `replicate_out_table()`: `plugin_redfish_bmc`, `plugin_redfish_credential` metadata (no ciphertext), `plugin_redfish_rack`, and `plugin_redfish_rack_member`. `plugin_redfish_secret` is not replicated, and vault key files remain strictly local on each poller. For remote collection to succeed, provision each remote poller's own vault key file and store each required BMC password on that poller using its local key; both the vault key and stored passwords must be present on the poller. When online, remote pollers mirror committed readings, members, and health back to the main database so rack power summaries on the main host include remotely polled members.
 - **`remote_agent` hook.** Exposes read-only `redfish_health` and `redfish_discovery` actions accepting only numeric `poller_id` and `bmc_id` parameters. Unexpected parameters are refused and zero credentials or secrets are returned.
 
 ### Ecosystem hooks (CasC, MCP abilities, and Doctor)
@@ -66,18 +66,20 @@ A Cacti 1.2 plugin that brings server power draw, inlet temperature, fan state, 
 Run from the Cacti root directory with PHP 8.2 or later:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## Access roles

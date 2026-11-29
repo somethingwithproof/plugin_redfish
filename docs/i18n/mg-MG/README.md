@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: cf31b9f80d6c00020bbe08e80951d4de1c910793911d040ae7a66b54e8a2eaf0 -->
+<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -35,7 +35,7 @@ Fanampiny (plugin) ho an'ny Cacti 1.2 izay mitondra ny fanjifana herinaratra ami
 ### Fitambaran'ny herinaratra amin'ny talantalana
 
 - **Rejistra talantalana.** Ny rafitra andiany faha-3 dia manampy `plugin_redfish_rack` (`(site_id, name)` tokana, `power_budget_watts` azo atao safidy, `min_coverage_pct` izay `80` amin'ny mahazatra, ary fanamarihana) ary `plugin_redfish_rack_member` (fanomezana talantalana iray raha be indrindra isaky ny `host_id`, `bmc_id` sy `unit_position` azo atao safidy, esorina ho azy rehefa voafafa ny fitaovana Cacti).
-- **Fitambarana voaaro amin'ny fandrakofana.** Ny `RackPowerSummary` dia manambatra ny famakiana `power_watts` vaovao avy amin'ireo singa ao amin'ny cache eo an-toerana ary manisa ny tahan'ny fampiasana ny tetibola sy ny elanelana tavela. Rehefa midina ambanin'ny `min_coverage_pct` ny fandrakofana ireo singa mitatitra, dia mamerina `U` ny `power_watts`, `utilization_pct`, ary `headroom_watts` mba tsy hiseho toy ny fihenan'ny herinaratry ny talantalana mihitsy ny tsy fahombiazan'ny mpanangona.
+- **Fitambarana voaaro amin'ny fandrakofana.** Ny `RackPowerSummary` dia manambatra ny famakiana `power_watts` vaovao avy amin'ireo singa mitatitra ary manisa ny tahan'ny fampiasana ny tetibola sy ny elanelana tavela. Rehefa midina ambanin'ny `min_coverage_pct` ihany ny fandrakofana ireo singa mitatitra vao mamerina `U` ny `power_watts`, `utilization_pct`, ary `headroom_watts` mba tsy hanehoana fitambarana tsy azo antoka. Raha mitovy na mihoatra an'io fetra io kosa, dia ny fitambaran'ireo singa mitatitra ihany no taterina, ka mety hampihena ny fitambarana taterina ny famakiana tsy hita raha mampiseho ny singa tsy ampy kosa ny `coverage_pct` (apetraho ho `100` ny `min_coverage_pct` raha ilaina ny singa rehetra).
 - **Fampidirana script server vonona ho an'ny Thold.** Ny `scripts/ss_redfish_rack.php` (`ss_redfish_rack(<rack_id>)`) dia mamerina ny `power_watts`, `power_budget_watts`, `utilization_pct`, `headroom_watts`, `members_total`, `members_reporting`, ary `coverage_pct` avy amin'ny cache eo an-toerana ihany.
 
 ### Fampidirana amin'ny Cacti Maint
@@ -68,18 +68,20 @@ Fanampiny (plugin) ho an'ny Cacti 1.2 izay mitondra ny fanjifana herinaratra ami
 Alefaso avy ao amin'ny lahatahiry fototry ny Cacti miaraka amin'ny PHP 8.2 na vaovao kokoa:
 
 ```sh
-# Operator and CasC CLI (reads --file=PATH or stdin for validate, plan, and apply)
-php plugins/redfish/cli/redfish.php export --format=yaml|xml
-php plugins/redfish/cli/redfish.php validate [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php plan [--file=PATH] [--format=yaml|xml]
-php plugins/redfish/cli/redfish.php apply [--file=PATH] [--format=yaml|xml] --confirm=<PLAN_HASH>
-php plugins/redfish/cli/redfish.php health --format=text|json
+# Operator and CasC CLI (accepts --format=yaml or --format=xml; validate/plan/apply read --file or stdin)
+php plugins/redfish/cli/redfish.php export --format=yaml
+php plugins/redfish/cli/redfish.php export --format=xml
+php plugins/redfish/cli/redfish.php validate --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php plan --file=redfish.yaml --format=yaml
+php plugins/redfish/cli/redfish.php apply --file=redfish.yaml --format=yaml --confirm="$PLAN_HASH"
+php plugins/redfish/cli/redfish.php health --format=text
+php plugins/redfish/cli/redfish.php health --format=json
 
-# Collector entry point (normally started by poller_bottom)
-php plugins/redfish/poller_redfish.php [--poller=N] [--force] [--debug]
+# Collector entry point (normally started by poller_bottom; optional --force and --debug)
+php plugins/redfish/poller_redfish.php --poller=1
 
 # Rack power summary script server entry point
-php plugins/redfish/scripts/ss_redfish_rack.php <rack_id>
+php plugins/redfish/scripts/ss_redfish_rack.php "$RACK_ID"
 ```
 
 ## Andraikitra fidirana
