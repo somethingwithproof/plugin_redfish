@@ -157,7 +157,7 @@ final class ApiResources {
 				'filter_fields' => ['id', 'name', 'display_name', 'site_id', 'over_budget'],
 				'order_fields'  => ['id', 'name', 'display_name', 'site_id'],
 				'handlers'      => [
-					'list' => static function (array $context = []) use ($canView, $scope, $racks, $caches, $freshness): array {
+					'list' => static function (array $context = []) use ($canView, $scope, $bmcs, $racks, $caches, $freshness): array {
 						$userId = Row::int($context, 'user_id', 0, 0);
 
 						if (!$canView($userId)) {
@@ -165,25 +165,14 @@ final class ApiResources {
 						}
 
 						$rackRepo  = $racks();
+						$bmcRepo   = $bmcs();
 						$cacheRepo = $caches();
 						$freshEval = $freshness();
 						$devScope  = $scope($userId);
 						$items     = [];
 
 						foreach ($rackRepo->all() as $rack) {
-							$memberCaches = [];
-
-							foreach ($rackRepo->members($rack->id) as $member) {
-								if (!$devScope->allows($member['host_id'])) {
-									continue;
-								}
-
-								$memberCaches[] = $member['bmc_id'] > 0
-									? $cacheRepo->forBmc($member['bmc_id'])
-									: $cacheRepo->forHost($member['host_id']);
-							}
-
-							$summary = RackPowerSummary::compute($rack, $memberCaches, $freshEval)->toArray();
+							$summary = self::rackSummaryForScope($rack, $rackRepo, $bmcRepo, $cacheRepo, $freshEval, $devScope);
 							$items[] = [
 								'name'         => self::COLLECTION_RACKS . '/' . $rack->id,
 								'id'           => $rack->id,
@@ -193,7 +182,7 @@ final class ApiResources {
 
 						return $items;
 					},
-					'get'  => static function (int|string $id, array $context = []) use ($canView, $scope, $racks, $caches, $freshness): ?array {
+					'get'  => static function (int|string $id, array $context = []) use ($canView, $scope, $bmcs, $racks, $caches, $freshness): ?array {
 						$userId = Row::int($context, 'user_id', 0, 0);
 
 						if (!$canView($userId) || !is_numeric($id) || (int) $id <= 0) {
@@ -207,21 +196,7 @@ final class ApiResources {
 							return null;
 						}
 
-						$cacheRepo    = $caches();
-						$devScope     = $scope($userId);
-						$memberCaches = [];
-
-						foreach ($rackRepo->members($rack->id) as $member) {
-							if (!$devScope->allows($member['host_id'])) {
-								continue;
-							}
-
-							$memberCaches[] = $member['bmc_id'] > 0
-								? $cacheRepo->forBmc($member['bmc_id'])
-								: $cacheRepo->forHost($member['host_id']);
-						}
-
-						$summary = RackPowerSummary::compute($rack, $memberCaches, $freshness())->toArray();
+						$summary = self::rackSummaryForScope($rack, $rackRepo, $bmcs(), $caches(), $freshness(), $scope($userId));
 
 						return [
 							'name'         => self::COLLECTION_RACKS . '/' . $rack->id,
@@ -301,5 +276,70 @@ final class ApiResources {
 				],
 			],
 		];
+	}
+
+	/**
+	 * Compute a device-scope-enforced rack power summary, verifying each member's
+	 * BMC belongs to its host and omitting full-rack budget assessment when any
+	 * member is hidden by scope.
+	 *
+	 * @param Rack                $rack
+	 * @param RackRepository      $racks
+	 * @param BmcRepository       $bmcs
+	 * @param NodeCacheRepository $caches
+	 * @param FreshnessEvaluator  $freshness
+	 * @param DeviceScope         $scope
+	 * @return array<string, mixed>
+	 */
+	private static function rackSummaryForScope(
+		Rack $rack,
+		RackRepository $racks,
+		BmcRepository $bmcs,
+		NodeCacheRepository $caches,
+		FreshnessEvaluator $freshness,
+		DeviceScope $scope,
+	): array {
+		$memberCaches = [];
+		$excluded     = 0;
+
+		foreach ($racks->members($rack->id) as $member) {
+			if (!$scope->allows($member['host_id'])) {
+				$excluded++;
+
+				continue;
+			}
+
+			$bmcId = $member['bmc_id'];
+
+			if ($bmcId > 0) {
+				$bmc = $bmcs->find($bmcId);
+
+				if ($bmc !== null) {
+					if (!$scope->allowsBmc($bmc) || $bmc->hostId !== $member['host_id']) {
+						$excluded++;
+
+						continue;
+					}
+
+					$memberCaches[] = $caches->forBmc($bmcId);
+				} else {
+					$memberCaches[] = $caches->forHost($member['host_id']);
+				}
+			} else {
+				$memberCaches[] = $caches->forHost($member['host_id']);
+			}
+		}
+
+		$summary                   = RackPowerSummary::compute($rack, $memberCaches, $freshness)->toArray();
+		$summary['scope_complete'] = $excluded === 0;
+
+		if ($excluded > 0) {
+			$summary['power_watts']     = null;
+			$summary['utilization_pct'] = null;
+			$summary['headroom_watts']  = null;
+			$summary['over_budget']     = null;
+		}
+
+		return $summary;
 	}
 }

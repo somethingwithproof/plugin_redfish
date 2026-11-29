@@ -34,13 +34,16 @@ use Somethingwithproof\Redfish\Settings;
 it('builds strict read-only ipmitool argv arrays with zero secrets on argv', function () {
 	$argv = IpmiCommand::argv('ipmitool', '10.0.0.12', 'ro-user', IpmiCommand::OP_DCMI_POWER, IpmiCommand::AUTH_ENV, '', 12);
 
-	expect($argv)->toBe(['ipmitool', '-I', 'lanplus', '-N', '12', '-R', '1', '-H', '10.0.0.12', '-U', 'ro-user', '-E', 'dcmi', 'power', 'reading'])
+	expect($argv)->toBe(['ipmitool', '-I', 'lanplus', '-L', 'USER', '-N', '12', '-R', '1', '-H', '10.0.0.12', '-U', 'ro-user', '-E', 'dcmi', 'power', 'reading'])
 		->and($argv)->not->toContain('-P');
 
 	$fileArgv = IpmiCommand::argv('/usr/bin/ipmitool', '10.0.0.12', 'ro-user', IpmiCommand::OP_SDR_PSU, IpmiCommand::AUTH_FILE, '/tmp/pw-file', 8);
 
-	expect($fileArgv)->toBe(['/usr/bin/ipmitool', '-I', 'lanplus', '-N', '8', '-R', '1', '-H', '10.0.0.12', '-U', 'ro-user', '-f', '/tmp/pw-file', 'sdr', 'type', 'Power Supply'])
+	expect($fileArgv)->toBe(['/usr/bin/ipmitool', '-I', 'lanplus', '-L', 'USER', '-N', '8', '-R', '1', '-H', '10.0.0.12', '-U', 'ro-user', '-f', '/tmp/pw-file', 'sdr', 'type', 'Power Supply'])
 		->and($fileArgv)->not->toContain('-P');
+
+	$verboseArgv = IpmiCommand::argv('ipmitool', '10.0.0.12', 'ro-user', IpmiCommand::OP_CHASSIS_STATUS, IpmiCommand::AUTH_ENV, '', 5, true);
+	expect($verboseArgv)->toContain('-L', 'USER', '-v');
 });
 
 it('refuses mutating or unknown IPMI operations, loopback addresses, and unsafe flags', function () {
@@ -124,16 +127,19 @@ TXT;
 		->and($obs->find(Member::NODE, 'power_watts')?->source)->toBe(Reading::SOURCE_IPMI_DCMI)
 		->and($obs->find(Member::NODE, 'inlet_celsius')?->value)->toBe(23.0)
 		->and($obs->find(Member::NODE, 'inlet_celsius')?->source)->toBe(Reading::SOURCE_IPMI_SDR)
-		->and($obs->find('ipmi/temperature/Exhaust Temp', 'temperature_celsius')?->value)->toBe(48.0)
-		->and($obs->find('ipmi/temperature/Exhaust Temp', 'health_code')?->value)->toBe(1.0)
-		->and($obs->find('ipmi/temperature/CPU2 Temp', 'temperature_celsius')?->value)->toBeNull()
-		->and($obs->find('ipmi/fan/Fan1A', 'fan_speed')?->value)->toBe(7200.0)
-		->and($obs->find('ipmi/fan/Fan1A', 'fan_speed')?->unit)->toBe('RPM')
-		->and($obs->find('ipmi/fan/Fan2A', 'fan_speed')?->unit)->toBe('%')
-		->and($obs->find('ipmi/fan/Fan2A', 'health_code')?->value)->toBe(2.0)
-		->and($obs->members['ipmi/fan/Fan3A']->absent)->toBeTrue()
-		->and($obs->find('ipmi/psu/PS1 Status', 'psu_input_watts')?->value)->toBe(165.0)
-		->and($obs->find('ipmi/psu/PS2 Status', 'health_code')?->value)->toBe(2.0)
+		->and($obs->find('ipmi/temperature/01h', 'temperature_celsius')?->value)->toBe(48.0)
+		->and($obs->find('ipmi/temperature/01h', 'health_code')?->value)->toBe(1.0)
+		->and($obs->members['ipmi/temperature/01h']->name)->toBe('Exhaust Temp')
+		->and($obs->find('ipmi/temperature/0Fh', 'temperature_celsius')?->value)->toBeNull()
+		->and($obs->find('ipmi/fan/30h', 'fan_speed')?->value)->toBe(7200.0)
+		->and($obs->find('ipmi/fan/30h', 'fan_speed')?->unit)->toBe('RPM')
+		->and($obs->members['ipmi/fan/30h']->name)->toBe('Fan1A')
+		->and($obs->find('ipmi/fan/31h', 'fan_speed')?->unit)->toBe('%')
+		->and($obs->find('ipmi/fan/31h', 'health_code')?->value)->toBe(2.0)
+		->and($obs->members['ipmi/fan/32h']->absent)->toBeTrue()
+		->and($obs->find('ipmi/psu/64h', 'psu_input_watts')?->value)->toBe(165.0)
+		->and($obs->members['ipmi/psu/64h']->name)->toBe('PS1 Status')
+		->and($obs->find('ipmi/psu/65h', 'health_code')?->value)->toBe(2.0)
 		->and($obs->find(Member::NODE, 'health_code')?->value)->toBe(2.0);
 });
 
@@ -165,4 +171,120 @@ it('classifies IPMI auth rejections cleanly', function () {
 	} catch (ClientError $e) {
 		expect($e->class)->toBe(FailureClass::AuthRejected);
 	}
+});
+
+it('retains duplicate SDR sensor names by sensor ID and parses percent-sign fan readings', function () {
+	$temps = <<<'TXT'
+Temp             | 01h | ok  |  7.1 | 24 degrees C
+Temp             | 02h | cr  |  7.2 | 92 degrees C
+TXT;
+	$fans = <<<'TXT'
+Fan Duty         | 10h | ok  |  7.1 | 50 %
+Fan Duty         | 11h | cr  |  7.2 | 95%
+TXT;
+	$psus = <<<'TXT'
+Power Supply     | 20h | ok  | 10.1 | Presence detected, 140 Watts
+Power Supply     | 21h | cr  | 10.2 | Power Supply AC lost
+TXT;
+
+	$obs = IpmiNormalizer::normalizeAll('', $temps, $fans, $psus);
+
+	expect($obs->find('ipmi/temperature/01h', 'temperature_celsius')?->value)->toBe(24.0)
+		->and($obs->find('ipmi/temperature/02h', 'temperature_celsius')?->value)->toBe(92.0)
+		->and($obs->find('ipmi/temperature/02h', 'health_code')?->value)->toBe(2.0)
+		->and($obs->members['ipmi/temperature/01h']->name)->toBe('Temp')
+		->and($obs->members['ipmi/temperature/02h']->name)->toBe('Temp')
+		->and($obs->find('ipmi/fan/10h', 'fan_speed')?->value)->toBe(50.0)
+		->and($obs->find('ipmi/fan/10h', 'fan_speed')?->unit)->toBe('%')
+		->and($obs->find('ipmi/fan/11h', 'fan_speed')?->value)->toBe(95.0)
+		->and($obs->find('ipmi/fan/11h', 'fan_speed')?->unit)->toBe('%')
+		->and($obs->find('ipmi/psu/20h', 'psu_input_watts')?->value)->toBe(140.0)
+		->and($obs->find('ipmi/psu/21h', 'health_code')?->value)->toBe(2.0);
+});
+
+it('probes verbose ipmitool diagnostics to distinguish RAKP auth rejection from connection refusal', function () {
+	$bmc = Bmc::fromRow(['id' => '1', 'name' => 'legacy-bmc', 'address' => '10.0.0.21', 'port' => '443', 'protocols' => 'redfish,ipmi', 'credential_id' => '2', 'tls_mode' => 'system', 'admin_state' => 'enabled']);
+
+	// Bad password: default stderr is generic; -v probe reveals RAKP 2 HMAC failure.
+	$authClient = new IpmiClient('ipmitool', 5, IpmiCommand::AUTH_ENV, static function (array $argv): array {
+		if (in_array('-v', $argv, true)) {
+			return ['exit' => 1, 'stdout' => '', 'stderr' => "RAKP 2 HMAC is invalid\nError: Unable to establish IPMI v2 / RMCP+ session\n"];
+		}
+
+		return ['exit' => 1, 'stdout' => '', 'stderr' => "Error: Unable to establish IPMI v2 / RMCP+ session\n"];
+	});
+
+	try {
+		$authClient->runOperation($bmc, 'monitor', new Secret('wrong'), IpmiCommand::OP_DCMI_POWER, new Redactor(), true);
+		expect(false)->toBeTrue('Expected AuthRejected');
+	} catch (ClientError $e) {
+		expect($e->class)->toBe(FailureClass::AuthRejected);
+	}
+
+	// Genuine connection refusal stays retryable ConnectRefused.
+	$connClient = new IpmiClient('ipmitool', 5, IpmiCommand::AUTH_ENV, static function (array $argv): array {
+		if (in_array('-v', $argv, true)) {
+			return ['exit' => 1, 'stdout' => '', 'stderr' => "No response from remote controller\nError: Unable to establish IPMI v2 / RMCP+ session\n"];
+		}
+
+		return ['exit' => 1, 'stdout' => '', 'stderr' => "Error: Unable to establish IPMI v2 / RMCP+ session\n"];
+	});
+
+	try {
+		$connClient->runOperation($bmc, 'monitor', new Secret('pw'), IpmiCommand::OP_SDR_TEMPERATURE, new Redactor(), false);
+		expect(false)->toBeTrue('Expected ConnectRefused');
+	} catch (ClientError $e) {
+		expect($e->class)->toBe(FailureClass::ConnectRefused);
+	}
+});
+
+it('rejects untrusted IPMI password directories and preserves subprocess exit status', function () {
+	$base = sys_get_temp_dir() . '/redfish-ipmi-sec-' . bin2hex(random_bytes(6));
+	$euid = posix_geteuid();
+	$dir  = $base . '/redfish-ipmi-' . $euid;
+
+	mkdir($base, 0700, true);
+
+	try {
+		// Reject permissive precreated directory (0755 instead of 0700).
+		mkdir($dir, 0755);
+		chmod($dir, 0755);
+
+		expect(fn () => IpmiClient::writePasswordFile(new Secret('secret'), $base))->toThrow(ClientError::class);
+		rmdir($dir);
+
+		// Reject symlink directory.
+		$target = $base . '/real-target';
+		mkdir($target, 0700);
+		symlink($target, $dir);
+
+		expect(fn () => IpmiClient::writePasswordFile(new Secret('secret'), $base))->toThrow(ClientError::class);
+		unlink($dir);
+		rmdir($target);
+
+		// Valid fresh directory creates mode-0700 dir and mode-0600 file.
+		$pwPath = IpmiClient::writePasswordFile(new Secret('top-secret'), $base);
+
+		expect(fileperms($dir) & 0777)->toBe(0700)
+			->and(fileperms($pwPath) & 0777)->toBe(0600)
+			->and(file_get_contents($pwPath))->toBe('top-secret');
+		unlink($pwPath);
+		rmdir($dir);
+	} finally {
+		if (is_link($dir)) {
+			@unlink($dir);
+		} elseif (is_dir($dir)) {
+			@rmdir($dir);
+		}
+		@rmdir($base);
+	}
+
+	// Real process execution preserves 0 and nonzero exit statuses.
+	$ok  = IpmiClient::executeProcess([PHP_BINARY, '-r', 'echo "hello"; exit(0);'], [], 5);
+	$bad = IpmiClient::executeProcess([PHP_BINARY, '-r', 'fwrite(STDERR, "boom"); exit(7);'], [], 5);
+
+	expect($ok['exit'])->toBe(0)
+		->and($ok['stdout'])->toBe('hello')
+		->and($bad['exit'])->toBe(7)
+		->and($bad['stderr'])->toBe('boom');
 });

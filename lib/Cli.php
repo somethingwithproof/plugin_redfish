@@ -59,10 +59,12 @@ final class Cli {
 	/**
 	 * Dispatch CLI arguments and return [exitCode, stdout, stderr].
 	 *
-	 * @param list<string> $argv arguments after script name
+	 * @param list<string> $argv       arguments after script name
+	 * @param string       $stdin      piped standard input content when applicable
+	 * @param string|null  $workingDir caller's original working directory for relative --file paths
 	 * @return array{exit: int, stdout: string, stderr: string}
 	 */
-	public function run(array $argv, string $stdin = ''): array {
+	public function run(array $argv, string $stdin = '', ?string $workingDir = null): array {
 		if ($argv === [] || in_array($argv[0], ['-h', '--help', 'help'], true)) {
 			return ['exit' => 0, 'stdout' => self::usage(), 'stderr' => ''];
 		}
@@ -72,12 +74,24 @@ final class Cli {
 
 		return match ($command) {
 			'export'   => $this->exportCommand($opts),
-			'validate' => $this->validateCommand($opts, $stdin),
-			'plan'     => $this->planCommand($opts, $stdin),
-			'apply'    => $this->applyCommand($opts, $stdin),
+			'validate' => $this->validateCommand($opts, $stdin, $workingDir),
+			'plan'     => $this->planCommand($opts, $stdin, $workingDir),
+			'apply'    => $this->applyCommand($opts, $stdin, $workingDir),
 			'health'   => $this->healthCommand($opts),
 			default    => ['exit' => 1, 'stdout' => '', 'stderr' => "Unknown command: $command\n" . self::usage()],
 		};
+	}
+
+	/**
+	 * Whether subcommand arguments explicitly specify an input file path.
+	 *
+	 * @param list<string> $args arguments after the subcommand name
+	 * @return bool
+	 */
+	public static function hasFileArgument(array $args): bool {
+		$opts = self::parseOptions($args);
+
+		return ($opts['file'] ?? $opts['_arg0'] ?? '') !== '';
 	}
 
 	/**
@@ -91,24 +105,19 @@ final class Cli {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => "Unsupported format: $format (expected yaml or xml)\n"];
 		}
 
-		$racks       = $this->racks->all();
-		$rackMembers = [];
-
-		foreach ($racks as $rack) {
-			$rackMembers[$rack->id] = $this->racks->members($rack->id);
-		}
-
-		$doc = CascProvider::buildDocument($this->bmcs->all(), $this->credentials->all(), $racks, $rackMembers);
+		$doc = CascProvider::snapshot($this->bmcs, $this->credentials, $this->racks);
 
 		return ['exit' => 0, 'stdout' => CascProvider::export($doc, $format), 'stderr' => ''];
 	}
 
 	/**
 	 * @param array<string, string> $opts
+	 * @param string                $stdin
+	 * @param string|null           $workingDir
 	 * @return array{exit: int, stdout: string, stderr: string}
 	 */
-	private function validateCommand(array $opts, string $stdin): array {
-		[$content, $format, $err] = $this->loadInput($opts, $stdin);
+	private function validateCommand(array $opts, string $stdin, ?string $workingDir): array {
+		[$content, $format, $err] = $this->loadInput($opts, $stdin, $workingDir);
 
 		if ($err !== null) {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => $err . "\n"];
@@ -131,10 +140,12 @@ final class Cli {
 
 	/**
 	 * @param array<string, string> $opts
+	 * @param string                $stdin
+	 * @param string|null           $workingDir
 	 * @return array{exit: int, stdout: string, stderr: string}
 	 */
-	private function planCommand(array $opts, string $stdin): array {
-		[$content, $format, $err] = $this->loadInput($opts, $stdin);
+	private function planCommand(array $opts, string $stdin, ?string $workingDir): array {
+		[$content, $format, $err] = $this->loadInput($opts, $stdin, $workingDir);
 
 		if ($err !== null) {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => $err . "\n"];
@@ -152,7 +163,7 @@ final class Cli {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => implode("\n", $errors) . "\n"];
 		}
 
-		$current = CascProvider::buildDocument($this->bmcs->all(), $this->credentials->all(), $this->racks->all());
+		$current = CascProvider::snapshot($this->bmcs, $this->credentials, $this->racks);
 		$plan    = CascProvider::plan($desired, $current);
 
 		$lines = [
@@ -169,16 +180,18 @@ final class Cli {
 
 	/**
 	 * @param array<string, string> $opts
+	 * @param string                $stdin
+	 * @param string|null           $workingDir
 	 * @return array{exit: int, stdout: string, stderr: string}
 	 */
-	private function applyCommand(array $opts, string $stdin): array {
+	private function applyCommand(array $opts, string $stdin, ?string $workingDir): array {
 		$confirm = $opts['confirm'] ?? '';
 
 		if ($confirm === '') {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => "Refused: apply requires --confirm=<PLAN_HASH>.\n"];
 		}
 
-		[$content, $format, $err] = $this->loadInput($opts, $stdin);
+		[$content, $format, $err] = $this->loadInput($opts, $stdin, $workingDir);
 
 		if ($err !== null) {
 			return ['exit' => 1, 'stdout' => '', 'stderr' => $err . "\n"];
@@ -299,18 +312,26 @@ final class Cli {
 
 	/**
 	 * @param array<string, string> $opts
+	 * @param string                $stdin
+	 * @param string|null           $workingDir
 	 * @return array{0: string, 1: string, 2: ?string}
 	 */
-	private function loadInput(array $opts, string $stdin): array {
+	private function loadInput(array $opts, string $stdin, ?string $workingDir = null): array {
 		$file   = $opts['file'] ?? $opts['_arg0'] ?? '';
 		$format = strtolower($opts['format'] ?? '');
 
 		if ($file !== '') {
-			if (!is_file($file) || !is_readable($file)) {
+			$resolved = self::resolvePath($file, $workingDir);
+
+			if (!is_file($resolved) || !is_readable($resolved)) {
 				return ['', 'yaml', 'Cannot read file: ' . $file];
 			}
 
-			$content = (string) file_get_contents($file);
+			$content = @file_get_contents($resolved);
+
+			if ($content === false) {
+				return ['', 'yaml', 'Cannot read file: ' . $file];
+			}
 
 			if ($format === '') {
 				$format = str_ends_with(strtolower($file), '.xml') ? 'xml' : 'yaml';
@@ -328,6 +349,34 @@ final class Cli {
 		}
 
 		return [$stdin, $format, null];
+	}
+
+	/**
+	 * Resolve a relative CLI input path against the caller's original working
+	 * directory while leaving absolute paths untouched.
+	 *
+	 * @param string      $path
+	 * @param string|null $workingDir
+	 * @return string
+	 */
+	private static function resolvePath(string $path, ?string $workingDir): string {
+		if ($workingDir === null || $workingDir === '' || self::isAbsolutePath($path)) {
+			return $path;
+		}
+
+		return rtrim($workingDir, '/\\') . DIRECTORY_SEPARATOR . $path;
+	}
+
+	/**
+	 * Whether a filesystem path is absolute on POSIX or Windows.
+	 *
+	 * @param string $path
+	 * @return bool
+	 */
+	private static function isAbsolutePath(string $path): bool {
+		return str_starts_with($path, '/')
+			|| str_starts_with($path, '\\')
+			|| preg_match('/^[A-Za-z]:[\\\\\/]/', $path) === 1;
 	}
 
 	/**

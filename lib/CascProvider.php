@@ -127,6 +127,25 @@ final class CascProvider {
 	}
 
 	/**
+	 * Load the full current CasC snapshot including rack member assignments.
+	 *
+	 * @param BmcRepository        $bmcs
+	 * @param CredentialRepository $credentials
+	 * @param RackRepository       $racks
+	 * @return array<string, mixed>
+	 */
+	public static function snapshot(BmcRepository $bmcs, CredentialRepository $credentials, RackRepository $racks): array {
+		$allRacks    = $racks->all();
+		$rackMembers = [];
+
+		foreach ($allRacks as $rack) {
+			$rackMembers[$rack->id] = $racks->members($rack->id);
+		}
+
+		return self::buildDocument($bmcs->all(), $credentials->all(), $allRacks, $rackMembers);
+	}
+
+	/**
 	 * Serialize a CasC document as YAML or XML.
 	 *
 	 * @param array<string, mixed> $document
@@ -188,8 +207,14 @@ final class CascProvider {
 			$errors[] = sprintf('Unsupported schema_version %d (expected %d).', (int) $version, self::SCHEMA_VERSION);
 		}
 
+		foreach (['credentials', 'bmcs', 'racks'] as $section) {
+			if (array_key_exists($section, $document) && (!is_array($document[$section]) || !array_is_list($document[$section]))) {
+				$errors[] = sprintf('%s: must be a list.', $section);
+			}
+		}
+
 		$credNames   = [];
-		$credentials = is_array($document['credentials'] ?? null) ? $document['credentials'] : [];
+		$credentials = is_array($document['credentials'] ?? null) && array_is_list($document['credentials']) ? $document['credentials'] : [];
 
 		foreach ($credentials as $idx => $cred) {
 			if (!is_array($cred)) {
@@ -204,6 +229,8 @@ final class CascProvider {
 
 			if ($name === '' || mb_strlen($name) > 100) {
 				$errors[] = sprintf('credentials[%d].name: required, 1-100 characters.', (int) $idx);
+			} elseif (isset($credNames[$name])) {
+				$errors[] = sprintf('credentials[%d].name: duplicate credential name "%s".', (int) $idx, $name);
 			} else {
 				$credNames[$name] = true;
 			}
@@ -217,7 +244,7 @@ final class CascProvider {
 			}
 		}
 
-		$bmcs    = is_array($document['bmcs'] ?? null) ? $document['bmcs'] : [];
+		$bmcs    = is_array($document['bmcs'] ?? null) && array_is_list($document['bmcs']) ? $document['bmcs'] : [];
 		$seenBmc = [];
 
 		foreach ($bmcs as $idx => $entry) {
@@ -235,7 +262,9 @@ final class CascProvider {
 			} else {
 				$credName = substr($credRef, strlen(self::VAULT_PREFIX));
 
-				if ($credNames !== [] && !isset($credNames[$credName])) {
+				if ($credName === '') {
+					$errors[] = sprintf('bmcs[%d].credential_ref: credential name must not be empty.', (int) $idx);
+				} elseif ($credNames !== [] && !isset($credNames[$credName])) {
 					$errors[] = sprintf('bmcs[%d].credential_ref: unknown credential "%s".', (int) $idx, $credName);
 				}
 			}
@@ -272,8 +301,9 @@ final class CascProvider {
 			}
 		}
 
-		$racks     = is_array($document['racks'] ?? null) ? $document['racks'] : [];
-		$seenRacks = [];
+		$racks         = is_array($document['racks'] ?? null) && array_is_list($document['racks']) ? $document['racks'] : [];
+		$seenRacks     = [];
+		$seenRackHosts = [];
 
 		foreach ($racks as $idx => $rack) {
 			if (!is_array($rack)) {
@@ -306,6 +336,38 @@ final class CascProvider {
 			if ($cov < 0.0 || $cov > 100.0) {
 				$errors[] = sprintf('racks[%d].min_coverage_pct: must be between 0 and 100.', (int) $idx);
 			}
+
+			if (array_key_exists('members', $rack)) {
+				if (!is_array($rack['members']) || !array_is_list($rack['members'])) {
+					$errors[] = sprintf('racks[%d].members: must be a list.', (int) $idx);
+				} else {
+					foreach ($rack['members'] as $mIdx => $member) {
+						if (!is_array($member)) {
+							$errors[] = sprintf('racks[%d].members[%d]: must be an object.', (int) $idx, (int) $mIdx);
+
+							continue;
+						}
+
+						$hostId = Row::int($member, 'host_id', 0, 0);
+
+						if ($hostId <= 0) {
+							$errors[] = sprintf('racks[%d].members[%d].host_id: must be a positive integer.', (int) $idx, (int) $mIdx);
+						} elseif (isset($seenRackHosts[$hostId])) {
+							$errors[] = sprintf('racks[%d].members[%d].host_id: duplicate host_id %d across racks.', (int) $idx, (int) $mIdx, $hostId);
+						} else {
+							$seenRackHosts[$hostId] = true;
+						}
+
+						if (array_key_exists('bmc_id', $member) && Row::int($member, 'bmc_id', -1) < 0) {
+							$errors[] = sprintf('racks[%d].members[%d].bmc_id: must be a non-negative integer.', (int) $idx, (int) $mIdx);
+						}
+
+						if (array_key_exists('unit_position', $member) && Row::int($member, 'unit_position', -1) < 0) {
+							$errors[] = sprintf('racks[%d].members[%d].unit_position: must be a non-negative integer.', (int) $idx, (int) $mIdx);
+						}
+					}
+				}
+			}
 		}
 
 		return $errors;
@@ -323,23 +385,28 @@ final class CascProvider {
 	 * }
 	 */
 	public static function plan(array $desired, array $current): array {
-		$actions   = [];
-		$create    = 0;
-		$update    = 0;
-		$unchanged = 0;
+		$actions     = [];
+		$hashWrites  = [];
+		$create      = 0;
+		$update      = 0;
+		$unchanged   = 0;
 
 		$curCreds = self::indexByKey(is_array($current['credentials'] ?? null) ? $current['credentials'] : [], 'name');
 		$desCreds = self::indexByKey(is_array($desired['credentials'] ?? null) ? $desired['credentials'] : [], 'name');
+		$credCols = ['username'];
 
 		foreach ($desCreds as $name => $entry) {
 			if (!isset($curCreds[$name])) {
-				$actions[] = ['kind' => 'credential', 'action' => 'create', 'name' => $name, 'changes' => ['username']];
+				$proposed     = self::extractNormalized($entry, $credCols);
+				$actions[]    = ['kind' => 'credential', 'action' => 'create', 'name' => $name, 'changes' => $credCols];
+				$hashWrites[] = ['kind' => 'credential', 'action' => 'create', 'name' => $name, 'previous' => null, 'proposed' => $proposed];
 				$create++;
 			} else {
-				$diff = self::diffFields($curCreds[$name], $entry, ['username']);
+				[$diff, $prev, $prop] = self::diffFieldsDetailed($curCreds[$name], $entry, $credCols);
 
 				if ($diff !== []) {
-					$actions[] = ['kind' => 'credential', 'action' => 'update', 'name' => $name, 'changes' => $diff];
+					$actions[]    = ['kind' => 'credential', 'action' => 'update', 'name' => $name, 'changes' => $diff];
+					$hashWrites[] = ['kind' => 'credential', 'action' => 'update', 'name' => $name, 'previous' => $prev, 'proposed' => $prop];
 					$update++;
 				} else {
 					$unchanged++;
@@ -353,13 +420,16 @@ final class CascProvider {
 
 		foreach ($desBmcs as $name => $entry) {
 			if (!isset($curBmcs[$name])) {
-				$actions[] = ['kind' => 'bmc', 'action' => 'create', 'name' => $name, 'changes' => $bmcCols];
+				$proposed     = self::extractNormalized($entry, $bmcCols);
+				$actions[]    = ['kind' => 'bmc', 'action' => 'create', 'name' => $name, 'changes' => $bmcCols];
+				$hashWrites[] = ['kind' => 'bmc', 'action' => 'create', 'name' => $name, 'previous' => null, 'proposed' => $proposed];
 				$create++;
 			} else {
-				$diff = self::diffFields($curBmcs[$name], $entry, $bmcCols);
+				[$diff, $prev, $prop] = self::diffFieldsDetailed($curBmcs[$name], $entry, $bmcCols);
 
 				if ($diff !== []) {
-					$actions[] = ['kind' => 'bmc', 'action' => 'update', 'name' => $name, 'changes' => $diff];
+					$actions[]    = ['kind' => 'bmc', 'action' => 'update', 'name' => $name, 'changes' => $diff];
+					$hashWrites[] = ['kind' => 'bmc', 'action' => 'update', 'name' => $name, 'previous' => $prev, 'proposed' => $prop];
 					$update++;
 				} else {
 					$unchanged++;
@@ -367,19 +437,58 @@ final class CascProvider {
 			}
 		}
 
-		$curRacks = self::indexRacks(is_array($current['racks'] ?? null) ? $current['racks'] : []);
-		$desRacks = self::indexRacks(is_array($desired['racks'] ?? null) ? $desired['racks'] : []);
-		$rackCols = ['power_budget_watts', 'min_coverage_pct', 'notes'];
+		$curRacks     = self::indexRacks(is_array($current['racks'] ?? null) ? $current['racks'] : []);
+		$desRacks     = self::indexRacks(is_array($desired['racks'] ?? null) ? $desired['racks'] : []);
+		$rackCols     = ['power_budget_watts', 'min_coverage_pct', 'notes'];
 
 		foreach ($desRacks as $key => $entry) {
+			$hasMembers = array_key_exists('members', $entry);
+			$desMembers = $hasMembers ? self::normalizeRackMembers($entry['members']) : [];
+
 			if (!isset($curRacks[$key])) {
-				$actions[] = ['kind' => 'rack', 'action' => 'create', 'name' => $key, 'changes' => $rackCols];
+				$changes  = $desMembers !== [] ? array_merge($rackCols, ['members']) : $rackCols;
+				$proposed = self::extractNormalized($entry, $rackCols);
+
+				if ($desMembers !== []) {
+					$proposed['members'] = $desMembers;
+				}
+
+				$actions[]    = ['kind' => 'rack', 'action' => 'create', 'name' => $key, 'changes' => $changes];
+				$hashWrites[] = ['kind' => 'rack', 'action' => 'create', 'name' => $key, 'previous' => null, 'proposed' => $proposed];
 				$create++;
 			} else {
-				$diff = self::diffFields($curRacks[$key], $entry, $rackCols);
+				[$diff, $prev, $prop] = self::diffFieldsDetailed($curRacks[$key], $entry, $rackCols);
+
+				if ($hasMembers) {
+					$curMembers = self::normalizeRackMembers($curRacks[$key]['members'] ?? []);
+					$curByHost  = [];
+
+					foreach ($curMembers as $cm) {
+						$curByHost[$cm['host_id']] = $cm;
+					}
+
+					$pendingPrev = [];
+					$pendingProp = [];
+
+					foreach ($desMembers as $dm) {
+						$existingMember = $curByHost[$dm['host_id']] ?? null;
+
+						if ($existingMember !== $dm) {
+							$pendingPrev[] = $existingMember;
+							$pendingProp[] = $dm;
+						}
+					}
+
+					if ($pendingProp !== []) {
+						$diff[]          = 'members';
+						$prev['members'] = $pendingPrev;
+						$prop['members'] = $pendingProp;
+					}
+				}
 
 				if ($diff !== []) {
-					$actions[] = ['kind' => 'rack', 'action' => 'update', 'name' => $key, 'changes' => $diff];
+					$actions[]    = ['kind' => 'rack', 'action' => 'update', 'name' => $key, 'changes' => $diff];
+					$hashWrites[] = ['kind' => 'rack', 'action' => 'update', 'name' => $key, 'previous' => $prev, 'proposed' => $prop];
 					$update++;
 				} else {
 					$unchanged++;
@@ -387,7 +496,7 @@ final class CascProvider {
 			}
 		}
 
-		$canonical = (string) json_encode(['provider' => self::PROVIDER_ID, 'actions' => $actions], JSON_UNESCAPED_SLASHES);
+		$canonical = (string) json_encode(['provider' => self::PROVIDER_ID, 'writes' => $hashWrites], JSON_UNESCAPED_SLASHES);
 		$hash      = hash('sha256', $canonical);
 
 		return [
@@ -427,7 +536,7 @@ final class CascProvider {
 			return ['ok' => false, 'hash' => '', 'applied' => 0, 'errors' => $errors];
 		}
 
-		$current = self::buildDocument($bmcs->all(), $credentials->all(), $racks->all());
+		$current = self::snapshot($bmcs, $credentials, $racks);
 		$plan    = self::plan($desired, $current);
 
 		if (!self::verifyPlanHash($plan['hash'], $confirmHash)) {
@@ -439,40 +548,118 @@ final class CascProvider {
 			];
 		}
 
-		$applied  = 0;
 		$credByNm = [];
 
 		foreach ($credentials->all() as $c) {
 			$credByNm[$c->name] = $c;
 		}
 
+		$bmcByNm = [];
+		$bmcById = [];
+
+		foreach ($bmcs->all() as $b) {
+			$bmcByNm[$b->name] = $b;
+			$bmcById[$b->id]   = $b;
+		}
+
+		// Pre-validate cross-entity references against target repositories before writing.
+		$availableCreds = array_fill_keys(array_keys($credByNm), true);
+
+		foreach (is_array($desired['credentials'] ?? null) ? $desired['credentials'] : [] as $entry) {
+			if (is_array($entry)) {
+				$name = Row::string($entry, 'name');
+
+				if ($name !== '') {
+					$availableCreds[$name] = true;
+				}
+			}
+		}
+
+		$preErrors     = [];
+		$desiredHostBy = [];
+
+		foreach (is_array($desired['bmcs'] ?? null) ? $desired['bmcs'] : [] as $idx => $entry) {
+			if (!is_array($entry)) {
+				continue;
+			}
+
+			$credRef  = Row::string($entry, 'credential_ref');
+			$credName = str_starts_with($credRef, self::VAULT_PREFIX) ? substr($credRef, strlen(self::VAULT_PREFIX)) : '';
+
+			if ($credName === '' || !isset($availableCreds[$credName])) {
+				$preErrors[] = sprintf('bmcs[%d].credential_ref: credential "%s" does not exist in document or repository.', (int) $idx, $credName);
+			}
+
+			$bmcName = Row::string($entry, 'name');
+
+			if ($bmcName !== '' && isset($bmcByNm[$bmcName])) {
+				$desiredHostBy[$bmcByNm[$bmcName]->id] = Row::int($entry, 'host_id', 0, 0);
+			}
+		}
+
+		foreach (is_array($desired['racks'] ?? null) ? $desired['racks'] : [] as $idx => $entry) {
+			if (!is_array($entry) || !is_array($entry['members'] ?? null)) {
+				continue;
+			}
+
+			foreach ($entry['members'] as $mIdx => $member) {
+				if (!is_array($member)) {
+					continue;
+				}
+
+				$hostId = Row::int($member, 'host_id', 0, 0);
+				$bmcId  = Row::int($member, 'bmc_id', 0, 0);
+
+				if ($bmcId > 0) {
+					$targetHost = $desiredHostBy[$bmcId] ?? ($bmcById[$bmcId]->hostId ?? null);
+
+					if ($targetHost === null || $targetHost !== $hostId) {
+						$preErrors[] = sprintf('racks[%d].members[%d].bmc_id: BMC %d does not belong to host %d.', (int) $idx, (int) $mIdx, $bmcId, $hostId);
+					}
+				}
+			}
+		}
+
+		if ($preErrors !== []) {
+			return ['ok' => false, 'hash' => $plan['hash'], 'applied' => 0, 'errors' => $preErrors];
+		}
+
+		$planned = [];
+
+		foreach ($plan['actions'] as $action) {
+			$planned[$action['kind'] . ':' . $action['name']] = $action;
+		}
+
+		$applied = 0;
+
 		foreach (is_array($desired['credentials'] ?? null) ? $desired['credentials'] : [] as $entry) {
 			if (!is_array($entry)) {
 				continue;
 			}
 
-			$name     = Row::string($entry, 'name');
+			$name = Row::string($entry, 'name');
+
+			if (!isset($planned['credential:' . $name])) {
+				continue;
+			}
+
 			$username = Row::string($entry, 'username');
 			$existing = $credByNm[$name] ?? null;
 			$savedId  = $credentials->save($existing !== null ? $existing->id : 0, $name, $username, $userId);
 
-			if ($savedId > 0) {
-				$found = $credentials->find($savedId);
-
-				if ($found !== null) {
-					$credByNm[$name] = $found;
-				}
-
-				if ($existing === null || $existing->username !== $username) {
-					$applied++;
-				}
+			if ($savedId <= 0) {
+				return self::applyFailure($plan['hash'], $applied, sprintf('credential "%s"', $name));
 			}
-		}
 
-		$bmcByNm = [];
+			$found = $credentials->find($savedId);
 
-		foreach ($bmcs->all() as $b) {
-			$bmcByNm[$b->name] = $b;
+			if ($found !== null) {
+				$credByNm[$name] = $found;
+			} else {
+				$credByNm[$name] = new Credential($savedId, $name, $username, 1);
+			}
+
+			$applied++;
 		}
 
 		foreach (is_array($desired['bmcs'] ?? null) ? $desired['bmcs'] : [] as $entry) {
@@ -480,13 +667,18 @@ final class CascProvider {
 				continue;
 			}
 
-			$name     = Row::string($entry, 'name');
+			$name = Row::string($entry, 'name');
+
+			if (!isset($planned['bmc:' . $name])) {
+				continue;
+			}
+
 			$credRef  = Row::string($entry, 'credential_ref');
 			$credName = str_starts_with($credRef, self::VAULT_PREFIX) ? substr($credRef, strlen(self::VAULT_PREFIX)) : '';
 			$credId   = isset($credByNm[$credName]) ? $credByNm[$credName]->id : 0;
 
 			if ($credId <= 0) {
-				continue;
+				return self::applyFailure($plan['hash'], $applied, sprintf('bmc "%s" (unresolved credential "%s")', $name, $credName));
 			}
 
 			$existing   = $bmcByNm[$name] ?? null;
@@ -507,48 +699,100 @@ final class CascProvider {
 				'enabled'        => ($adminState !== '' ? $adminState : AdminState::Enabled->value) === AdminState::Enabled->value ? 'on' : '',
 			], $existing !== null ? $existing->id : 0);
 
-			if ($parsed->bmc !== null && $bmcs->save($parsed->bmc, $userId) > 0) {
-				$applied++;
+			if ($parsed->bmc === null || $bmcs->save($parsed->bmc, $userId) <= 0) {
+				return self::applyFailure($plan['hash'], $applied, sprintf('bmc "%s"', $name));
 			}
+
+			$applied++;
 		}
+
+		$curRacks = self::indexRacks(is_array($current['racks'] ?? null) ? $current['racks'] : []);
 
 		foreach (is_array($desired['racks'] ?? null) ? $desired['racks'] : [] as $entry) {
 			if (!is_array($entry)) {
 				continue;
 			}
 
-			$siteId   = Row::int($entry, 'site_id', 0, 0);
-			$name     = trim(Row::string($entry, 'name'));
-			$existing = $racks->findByName($siteId, $name);
-			$rack     = new Rack(
-				id: $existing !== null ? $existing->id : 0,
-				siteId: $siteId,
-				name: $name,
-				powerBudgetWatts: Row::float($entry, 'power_budget_watts'),
-				minCoveragePct: Row::float($entry, 'min_coverage_pct') ?? Rack::DEFAULT_MIN_COVERAGE_PCT,
-				notes: Row::string($entry, 'notes'),
-			);
+			$siteId  = Row::int($entry, 'site_id', 0, 0);
+			$name    = trim(Row::string($entry, 'name'));
+			$rackKey = $siteId . ':' . $name;
+			$action  = $planned['rack:' . $rackKey] ?? null;
 
-			$rackId = $racks->save($rack, $userId);
+			if ($action === null) {
+				continue;
+			}
 
-			if ($rackId > 0) {
+			$existing   = $racks->findByName($siteId, $name);
+			$changes    = $action['changes'];
+			$saveScalar = $action['action'] === 'create'
+				|| in_array('power_budget_watts', $changes, true)
+				|| in_array('min_coverage_pct', $changes, true)
+				|| in_array('notes', $changes, true);
+
+			if ($saveScalar) {
+				$rack = new Rack(
+					id: $existing !== null ? $existing->id : 0,
+					siteId: $siteId,
+					name: $name,
+					powerBudgetWatts: Row::float($entry, 'power_budget_watts'),
+					minCoveragePct: Row::float($entry, 'min_coverage_pct') ?? Rack::DEFAULT_MIN_COVERAGE_PCT,
+					notes: Row::string($entry, 'notes'),
+				);
+
+				$rackId = $racks->save($rack, $userId);
+
+				if ($rackId <= 0) {
+					return self::applyFailure($plan['hash'], $applied, sprintf('rack "%s"', $rackKey));
+				}
+
 				$applied++;
+			} else {
+				$rackId = $existing !== null ? $existing->id : 0;
 
-				foreach (is_array($entry['members'] ?? null) ? $entry['members'] : [] as $member) {
-					if (!is_array($member)) {
+				if ($rackId <= 0) {
+					return self::applyFailure($plan['hash'], $applied, sprintf('rack "%s"', $rackKey));
+				}
+			}
+
+			if (in_array('members', $changes, true)) {
+				$curByHost = [];
+
+				foreach (self::normalizeRackMembers($curRacks[$rackKey]['members'] ?? []) as $cm) {
+					$curByHost[$cm['host_id']] = $cm;
+				}
+
+				foreach (self::normalizeRackMembers($entry['members'] ?? []) as $member) {
+					if (($curByHost[$member['host_id']] ?? null) === $member) {
 						continue;
 					}
 
-					$hostId = Row::int($member, 'host_id', 0, 0);
-
-					if ($hostId > 0) {
-						$racks->assignHost($rackId, $hostId, Row::int($member, 'bmc_id', 0, 0), Row::int($member, 'unit_position', 0, 0), $userId);
+					if (!$racks->assignHost($rackId, $member['host_id'], $member['bmc_id'], $member['unit_position'], $userId)) {
+						return self::applyFailure($plan['hash'], $applied, sprintf('rack "%s" member host_id=%d', $rackKey, $member['host_id']));
 					}
+
+					$applied++;
 				}
 			}
 		}
 
 		return ['ok' => true, 'hash' => $plan['hash'], 'applied' => $applied, 'errors' => []];
+	}
+
+	/**
+	 * Build a structured apply failure payload naming the failed entity and
+	 * completed writes so operators can replan from actual repository state.
+	 *
+	 * @param string $hash
+	 * @param int    $applied
+	 * @param string $entity
+	 * @return array{ok: bool, hash: string, applied: int, errors: list<string>}
+	 */
+	private static function applyFailure(string $hash, int $applied, string $entity): array {
+		$msg = $applied > 0
+			? sprintf('Failed to save %s after %d completed write(s); replan from current state before retrying.', $entity, $applied)
+			: sprintf('Failed to save %s.', $entity);
+
+		return ['ok' => false, 'hash' => $hash, 'applied' => $applied, 'errors' => [$msg]];
 	}
 
 	/**
@@ -564,15 +808,7 @@ final class CascProvider {
 			'slug'          => self::PROVIDER_ID,
 			'schemaVersion' => '1.0',
 			'export'        => static function (array $options = []) use ($bmcs, $credentials, $racks): array {
-				$rackRepo    = $racks();
-				$allRacks    = $rackRepo->all();
-				$rackMembers = [];
-
-				foreach ($allRacks as $rack) {
-					$rackMembers[$rack->id] = $rackRepo->members($rack->id);
-				}
-
-				return self::buildDocument($bmcs()->all(), $credentials()->all(), $allRacks, $rackMembers);
+				return self::snapshot($bmcs(), $credentials(), $racks());
 			},
 			'validate'      => static function (array $desired): array {
 				$doc = self::normalizeDesiredDocument($desired);
@@ -581,7 +817,7 @@ final class CascProvider {
 			},
 			'plan'          => static function (array $desired, array $options = []) use ($bmcs, $credentials, $racks): array {
 				$doc     = self::normalizeDesiredDocument($desired);
-				$current = self::buildDocument($bmcs()->all(), $credentials()->all(), $racks()->all());
+				$current = self::snapshot($bmcs(), $credentials(), $racks());
 
 				return self::plan($doc, $current);
 			},
@@ -700,24 +936,106 @@ final class CascProvider {
 	}
 
 	/**
+	 * Compare normalized field values and return changed field names plus
+	 * previous and proposed maps for value-bound plan hashing.
+	 *
 	 * @param array<string, mixed> $before
 	 * @param array<string, mixed> $after
 	 * @param list<string>         $fields
-	 * @return list<string>
+	 * @return array{0: list<string>, 1: array<string, mixed>, 2: array<string, mixed>}
 	 */
-	private static function diffFields(array $before, array $after, array $fields): array {
-		$changed = [];
+	private static function diffFieldsDetailed(array $before, array $after, array $fields): array {
+		$changed  = [];
+		$previous = [];
+		$proposed = [];
 
 		foreach ($fields as $field) {
-			$a = $before[$field] ?? null;
-			$b = $after[$field] ?? null;
+			$a = self::normalizeFieldValue($field, $before[$field] ?? null);
+			$b = self::normalizeFieldValue($field, $after[$field] ?? null);
 
 			if ($a !== $b) {
-				$changed[] = $field;
+				$changed[]        = $field;
+				$previous[$field] = $a;
+				$proposed[$field] = $b;
 			}
 		}
 
-		return $changed;
+		return [$changed, $previous, $proposed];
+	}
+
+	/**
+	 * Extract normalized non-secret fields for create entries in plan hashing.
+	 *
+	 * @param array<string, mixed> $entry
+	 * @param list<string>         $fields
+	 * @return array<string, mixed>
+	 */
+	private static function extractNormalized(array $entry, array $fields): array {
+		$out = [];
+
+		foreach ($fields as $field) {
+			$out[$field] = self::normalizeFieldValue($field, $entry[$field] ?? null);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Normalize a field value so equivalent scalar types (such as YAML int 500
+	 * vs stored float 500.0) compare identically during planning.
+	 *
+	 * @param string $field
+	 * @param mixed  $value
+	 * @return mixed
+	 */
+	private static function normalizeFieldValue(string $field, mixed $value): mixed {
+		return match ($field) {
+			'power_budget_watts' => $value === null || $value === '' ? null : (is_numeric($value) ? (float) $value : $value),
+			'min_coverage_pct'   => $value === null || $value === '' ? Rack::DEFAULT_MIN_COVERAGE_PCT : (is_numeric($value) ? (float) $value : $value),
+			'port'               => $value === null || $value === '' ? 443 : (is_numeric($value) ? (int) $value : $value),
+			'poller_id'          => $value === null || $value === '' ? Bmc::MAIN_POLLER : (is_numeric($value) ? (int) $value : $value),
+			'host_id', 'site_id' => $value === null || $value === '' ? 0 : (is_numeric($value) ? (int) $value : $value),
+			'basic_fallback', 'ipmi_fallback' => is_bool($value) ? $value : ($value === 'on' || $value === 'true' || $value === 1 || $value === '1'),
+			'tls_mode'           => ($value === null || $value === '') ? TlsMode::System->value : (is_scalar($value) ? (string) $value : ''),
+			'admin_state'        => ($value === null || $value === '') ? AdminState::Enabled->value : (is_scalar($value) ? (string) $value : ''),
+			default              => $value === null ? '' : (is_scalar($value) ? (string) $value : $value),
+		};
+	}
+
+	/**
+	 * Normalize a rack members array into a deterministic list sorted by host_id.
+	 *
+	 * @param mixed $rawMembers
+	 * @return list<array{host_id: int, bmc_id: int, unit_position: int}>
+	 */
+	private static function normalizeRackMembers(mixed $rawMembers): array {
+		if (!is_array($rawMembers)) {
+			return [];
+		}
+
+		$byHost = [];
+
+		foreach ($rawMembers as $member) {
+			if (!is_array($member)) {
+				continue;
+			}
+
+			$hostId = Row::int($member, 'host_id', 0, 0);
+
+			if ($hostId <= 0) {
+				continue;
+			}
+
+			$byHost[$hostId] = [
+				'host_id'       => $hostId,
+				'bmc_id'        => Row::int($member, 'bmc_id', 0, 0),
+				'unit_position' => Row::int($member, 'unit_position', 0, 0),
+			];
+		}
+
+		ksort($byHost);
+
+		return array_values($byHost);
 	}
 
 	/**
@@ -954,7 +1272,13 @@ final class CascProvider {
 		if (strlen($raw) >= 2 && $raw[0] === '"' && str_ends_with($raw, '"')) {
 			$inner = substr($raw, 1, -1);
 
-			return str_replace(['\\n', '\\r', '\\t', '\\"', '\\\\'], ["\n", "\r", "\t", '"', '\\'], $inner);
+			return strtr($inner, [
+				'\\\\' => '\\',
+				'\\"'  => '"',
+				'\\n'  => "\n",
+				'\\r'  => "\r",
+				'\\t'  => "\t",
+			]);
 		}
 
 		if (strlen($raw) >= 2 && $raw[0] === "'" && str_ends_with($raw, "'")) {
@@ -1107,6 +1431,10 @@ final class CascProvider {
 	 * @return array<string, mixed>
 	 */
 	private static function fromXml(string $xml): array {
+		if (trim($xml) === '') {
+			throw new \InvalidArgumentException('Malformed XML document.');
+		}
+
 		if (preg_match('/<!DOCTYPE\b|<!ENTITY\b/i', $xml) === 1) {
 			throw new \InvalidArgumentException('XML DOCTYPE and ENTITY declarations are refused.');
 		}
@@ -1128,6 +1456,10 @@ final class CascProvider {
 		if ($root === null || $root->tagName !== 'redfish_casc') {
 			throw new \InvalidArgumentException('Unexpected XML root element.');
 		}
+
+		// Reject forbidden secret elements or attributes anywhere in the DOM
+		// before projecting known sections (never include field values).
+		self::scanXmlForSecretKeys($root, $root->tagName);
 
 		$doc = [
 			'provider'       => $root->getAttribute('provider'),
@@ -1177,6 +1509,46 @@ final class CascProvider {
 		}
 
 		return $doc;
+	}
+
+	/**
+	 * Recursively reject forbidden secret element or attribute names in raw XML
+	 * before unrecognized nodes are dropped. Never includes field values.
+	 *
+	 * @param \DOMElement $element
+	 * @param string      $path
+	 * @return void
+	 * @throws \InvalidArgumentException
+	 */
+	private static function scanXmlForSecretKeys(\DOMElement $element, string $path): void {
+		if ($element->hasAttributes()) {
+			foreach ($element->attributes as $attr) {
+				if (preg_match(self::SECRET_KEY_PATTERN, $attr->name) === 1) {
+					throw new \InvalidArgumentException(sprintf(
+						'%s.@%s: secret or credential fields are forbidden in CasC files; use vault_ref / credential_ref.',
+						$path,
+						$attr->name
+					));
+				}
+			}
+		}
+
+		foreach ($element->childNodes as $child) {
+			if (!$child instanceof \DOMElement) {
+				continue;
+			}
+
+			$childPath = $path . '.' . $child->tagName;
+
+			if (preg_match(self::SECRET_KEY_PATTERN, $child->tagName) === 1) {
+				throw new \InvalidArgumentException(sprintf(
+					'%s: secret or credential fields are forbidden in CasC files; use vault_ref / credential_ref.',
+					$childPath
+				));
+			}
+
+			self::scanXmlForSecretKeys($child, $childPath);
+		}
 	}
 
 	/**

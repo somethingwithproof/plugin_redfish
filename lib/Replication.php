@@ -109,14 +109,46 @@ final class Replication {
 			}
 		}
 
-		$pollerId = Row::int($request, 'poller_id', 0, 0);
-		$bmcId    = Row::int($request, 'bmc_id', 0, 0);
+		$pollerId = self::parseOptionalId($request, 'poller_id');
+		$bmcId    = self::parseOptionalId($request, 'bmc_id');
+
+		if ($pollerId === null || $bmcId === null) {
+			return ['ok' => false, 'error' => 'invalid_identifier'];
+		}
 
 		if ($action === self::AGENT_ACTION_HEALTH) {
 			return $this->agentHealth($pollerId, $bmcId);
 		}
 
 		return $this->agentDiscovery($pollerId, $bmcId);
+	}
+
+	/**
+	 * Parse an optional non-negative integer identifier, rejecting malformed values
+	 * instead of silently coercing them into wildcard 0.
+	 *
+	 * @param array<string, mixed> $request
+	 * @param string               $key
+	 * @return int|null non-negative integer (0 when omitted or explicit 0), or null when malformed
+	 */
+	private static function parseOptionalId(array $request, string $key): ?int {
+		if (!array_key_exists($key, $request) || $request[$key] === null || $request[$key] === '') {
+			return 0;
+		}
+
+		$val = $request[$key];
+
+		if (is_int($val)) {
+			return $val >= 0 ? $val : null;
+		}
+
+		if (is_string($val)) {
+			$trimmed = trim($val);
+
+			return $trimmed !== '' && ctype_digit($trimmed) ? (int) $trimmed : null;
+		}
+
+		return null;
 	}
 
 	/**

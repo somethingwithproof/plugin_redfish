@@ -105,3 +105,42 @@ it('omits headroom and utilization when no rack power budget is configured', fun
 		->and($summary->headroomWatts)->toBeNull()
 		->and($summary->toArray()['over_budget'])->toBeFalse();
 });
+
+it('compares coverage floor before rounding so 2/3 fails a 66.67% floor', function () {
+	$now       = 1_800_000_000;
+	$freshness = new FreshnessEvaluator(new FixedClock($now), 300, 2, 4);
+	$rack      = new Rack(4, 1, 'Rack-D4', 1500.0, 66.67);
+
+	$summary = RackPowerSummary::compute($rack, [
+		redfish_rack_node_cache(1, 300.0, $now - 30),
+		redfish_rack_node_cache(2, 400.0, $now - 30),
+		null,
+	], $freshness);
+
+	expect($summary->coveragePct)->toBe(66.67)
+		->and($summary->powerWatts)->toBeNull()
+		->and($summary->utilizationPct)->toBeNull()
+		->and($summary->headroomWatts)->toBeNull();
+});
+
+it('falls back to host cache when a rack member references a deleted BMC id', function () {
+	$now       = 1_800_000_000;
+	$clock     = new FixedClock($now);
+	$freshness = new FreshnessEvaluator($clock, 300, 2, 4);
+
+	$GLOBALS['__redfish_db_rows'] = [
+		'FROM plugin_redfish_rack WHERE id = ?' => [['id' => 1, 'site_id' => 1, 'name' => 'Rack-Fallback', 'power_budget_watts' => 1000.0, 'min_coverage_pct' => 80.0, 'notes' => '']],
+		'FROM plugin_redfish_rack_member WHERE rack_id = ?' => [['host_id' => 10, 'rack_id' => 1, 'bmc_id' => 999, 'unit_position' => 1]],
+		'WHERE b.id = ?' => [],
+		'WHERE b.host_id = ?' => [['id' => 55, 'created_at' => $now - 600, 'last_success' => $now - 30]],
+		'FROM plugin_redfish_member WHERE bmc_id = ?' => [],
+		'FROM plugin_redfish_reading WHERE bmc_id = ?' => [['member_key' => Member::NODE, 'metric' => 'power_watts', 'value' => 420.0, 'unit' => 'W', 'observed_at' => $now - 30]],
+	];
+
+	$script  = new \Somethingwithproof\Redfish\RackSummaryScript(new \Somethingwithproof\Redfish\RackRepository(false, $clock), new \Somethingwithproof\Redfish\NodeCacheRepository(false), $freshness);
+	$summary = $script->summaryFor(1);
+
+	expect($summary)->not->toBeNull()
+		->and($summary->powerWatts)->toBe(420.0)
+		->and($summary->membersReporting)->toBe(1);
+});

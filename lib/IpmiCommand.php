@@ -86,6 +86,14 @@ final class IpmiCommand {
 	/**
 	 * Build an explicit argv array for proc_open() without a shell.
 	 *
+	 * @param string $binary         executable path or name
+	 * @param string $address        BMC address or hostname
+	 * @param string $username       read-only IPMI username
+	 * @param string $operation      allowlisted read-only operation key
+	 * @param string $authMode       password delivery mode (AUTH_ENV or AUTH_FILE)
+	 * @param string $passwordFile   mode-0600 password file path when using AUTH_FILE
+	 * @param int    $timeoutSeconds per-command timeout in seconds
+	 * @param bool   $verbose        pass -v for diagnostic error detail (never use with SDR output parsing)
 	 * @return list<string>
 	 * @throws ClientError
 	 */
@@ -97,6 +105,7 @@ final class IpmiCommand {
 		string $authMode = self::AUTH_ENV,
 		string $passwordFile = '',
 		int $timeoutSeconds = 10,
+		bool $verbose = false,
 	): array {
 		if (!isset(self::ALLOWLIST[$operation])) {
 			throw new ClientError(FailureClass::OperationRefused);
@@ -122,11 +131,16 @@ final class IpmiCommand {
 		$argv    = [
 			$cleanBinary,
 			'-I', 'lanplus',
+			'-L', 'USER',
 			'-N', (string) $timeout,
 			'-R', '1',
 			'-H', $cleanAddress,
 			'-U', $username,
 		];
+
+		if ($verbose) {
+			$argv[] = '-v';
+		}
 
 		if ($authMode === self::AUTH_FILE) {
 			if ($passwordFile === '' || preg_match('/[\x00-\x1f\x7f]/', $passwordFile) === 1) {

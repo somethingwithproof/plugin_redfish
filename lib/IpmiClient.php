@@ -58,8 +58,10 @@ final class IpmiClient {
 	public function collect(Bmc $bmc, string $username, Secret $password, Redactor $redactor): Observation {
 		$redactor->add($password);
 
-		$dcmi = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_DCMI_POWER, $redactor, true);
+		// Run the mandatory temperature query first so unreachable hosts or
+		// rejected credentials fail immediately without extra round-trips.
 		$temp = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_TEMPERATURE, $redactor, false);
+		$dcmi = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_DCMI_POWER, $redactor, true);
 		$fan  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_FAN, $redactor, true);
 		$psu  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_PSU, $redactor, true);
 		$chas = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_CHASSIS_STATUS, $redactor, true);
@@ -76,31 +78,33 @@ final class IpmiClient {
 	 * @throws ClientError
 	 */
 	public function runOperation(Bmc $bmc, string $username, Secret $password, string $operation, Redactor $redactor, bool $optional = false): string {
-		$passwordFile = '';
-		$env          = [];
-
-		if ($this->authMode === IpmiCommand::AUTH_FILE) {
-			$passwordFile = self::writePasswordFile($password);
-		} else {
-			$env['IPMITOOL_PASSWORD'] = $password->reveal();
-		}
-
-		try {
-			$argv   = IpmiCommand::argv($this->binary, $bmc->address, $username, $operation, $this->authMode, $passwordFile, $this->timeoutSeconds);
-			$result = $this->runner !== null
-				? ($this->runner)($argv, $env, $this->timeoutSeconds)
-				: self::executeProcess($argv, $env, $this->timeoutSeconds);
-		} finally {
-			if ($passwordFile !== '' && is_file($passwordFile)) {
-				@unlink($passwordFile);
-			}
-		}
+		$result = $this->invoke($bmc, $username, $password, $operation, false);
 
 		if ($result['exit'] !== 0) {
 			$err = strtolower($redactor->clean($result['stderr']));
 
-			if (str_contains($err, 'unauthorized') || str_contains($err, 'authentication') || str_contains($err, 'invalid user') || str_contains($err, 'password')) {
+			if (self::isAuthFailure($err)) {
 				throw new ClientError(FailureClass::AuthRejected, 0, true);
+			}
+
+			// ipmitool 1.8.19 hides RAKP authentication diagnostics behind -v
+			// verbosity and prints only "Unable to establish IPMI v2 / RMCP+ session"
+			// at default verbosity. Probe once with -v to separate auth failures
+			// from genuine connection errors without changing SDR stdout format.
+			if (str_contains($err, 'unable to establish')) {
+				$probe = $this->invoke($bmc, $username, $password, IpmiCommand::OP_CHASSIS_STATUS, true);
+
+				if ($probe['exit'] !== 0) {
+					$probeErr = strtolower($redactor->clean($probe['stderr']));
+
+					if (self::isAuthFailure($probeErr)) {
+						throw new ClientError(FailureClass::AuthRejected, 0, true);
+					}
+
+					if (!$optional && (str_contains($probeErr, 'timed out') || str_contains($probeErr, 'timeout'))) {
+						throw new ClientError(FailureClass::Timeout, 0, true);
+					}
+				}
 			}
 
 			if ($optional) {
@@ -122,33 +126,139 @@ final class IpmiClient {
 	}
 
 	/**
-	 * Create a mode-0600 temporary password file in a private directory.
+	 * Invoke one ipmitool command with credential delivery and cleanup.
 	 *
+	 * @return array{exit: int, stdout: string, stderr: string}
 	 * @throws ClientError
 	 */
-	public static function writePasswordFile(Secret $password): string {
-		$dir = sys_get_temp_dir() . '/redfish-ipmi-' . getmyuid();
+	private function invoke(Bmc $bmc, string $username, Secret $password, string $operation, bool $verbose): array {
+		$passwordFile = '';
+		$env          = [];
 
-		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-			throw new ClientError(FailureClass::CredentialUnavailable);
-		}
-
-		@chmod($dir, 0700);
-		$path = $dir . '/pw-' . bin2hex(random_bytes(16));
-		$fh   = @fopen($path, 'x');
-
-		if ($fh === false) {
-			throw new ClientError(FailureClass::CredentialUnavailable);
+		if ($this->authMode === IpmiCommand::AUTH_FILE) {
+			$passwordFile = self::writePasswordFile($password);
+		} else {
+			$env['IPMITOOL_PASSWORD'] = $password->reveal();
 		}
 
 		try {
-			@chmod($path, 0600);
-			fwrite($fh, $password->reveal());
+			$argv = IpmiCommand::argv($this->binary, $bmc->address, $username, $operation, $this->authMode, $passwordFile, $this->timeoutSeconds, $verbose);
+
+			return $this->runner !== null
+				? ($this->runner)($argv, $env, $this->timeoutSeconds)
+				: self::executeProcess($argv, $env, $this->timeoutSeconds);
 		} finally {
-			fclose($fh);
+			if ($passwordFile !== '' && is_file($passwordFile)) {
+				@unlink($passwordFile);
+			}
+		}
+	}
+
+	/**
+	 * Whether redacted ipmitool stderr indicates an authentication or privilege rejection.
+	 *
+	 * @param string $lowerStderr lowercased redacted stderr
+	 * @return bool
+	 */
+	private static function isAuthFailure(string $lowerStderr): bool {
+		foreach ([
+			'unauthorized',
+			'authentication',
+			'invalid user',
+			'password',
+			'rakp 2 hmac is invalid',
+			'rakp 4 integrity',
+			'invalid integrity check',
+			'insufficient privilege',
+			'invalid role',
+		] as $needle) {
+			if (str_contains($lowerStderr, $needle)) {
+				return true;
+			}
 		}
 
-		return $path;
+		return false;
+	}
+
+	/**
+	 * Create a mode-0600 temporary password file in a verified private directory.
+	 *
+	 * @param Secret      $password BMC password
+	 * @param string|null $baseDir  parent temp directory (defaults to sys_get_temp_dir())
+	 * @return string path to the newly created mode-0600 password file
+	 * @throws ClientError
+	 */
+	public static function writePasswordFile(Secret $password, ?string $baseDir = null): string {
+		if (!function_exists('posix_geteuid')) {
+			throw new ClientError(FailureClass::CredentialUnavailable);
+		}
+
+		$euid     = posix_geteuid();
+		$base     = rtrim($baseDir ?? sys_get_temp_dir(), '/');
+		$dir      = $base . '/redfish-ipmi-' . $euid;
+		$oldUmask = umask(0077);
+
+		try {
+			clearstatcache(true, $dir);
+			$stat = is_link($dir) || file_exists($dir) ? lstat($dir) : false;
+
+			if ($stat === false) {
+				if (!@mkdir($dir, 0700)) {
+					throw new ClientError(FailureClass::CredentialUnavailable);
+				}
+
+				clearstatcache(true, $dir);
+				$stat = is_link($dir) || file_exists($dir) ? lstat($dir) : false;
+			}
+
+			// Reject symlinks, non-directories, foreign owners, or permissive modes.
+			if (
+				$stat === false
+				|| ($stat['mode'] & 0170000) !== 0040000
+				|| $stat['uid'] !== $euid
+				|| ($stat['mode'] & 0777) !== 0700
+			) {
+				throw new ClientError(FailureClass::CredentialUnavailable);
+			}
+
+			$path = $dir . '/pw-' . bin2hex(random_bytes(16));
+			$fh   = @fopen($path, 'xb');
+
+			if ($fh === false) {
+				throw new ClientError(FailureClass::CredentialUnavailable);
+			}
+
+			try {
+				$fstat = fstat($fh);
+
+				if (
+					$fstat === false
+					|| ($fstat['mode'] & 0170000) !== 0100000
+					|| $fstat['uid'] !== $euid
+					|| ($fstat['mode'] & 0777) !== 0600
+				) {
+					throw new ClientError(FailureClass::CredentialUnavailable);
+				}
+
+				$raw = $password->reveal();
+				$n   = fwrite($fh, $raw);
+
+				if ($n === false || $n !== strlen($raw)) {
+					throw new ClientError(FailureClass::CredentialUnavailable);
+				}
+			} catch (\Throwable $e) {
+				fclose($fh);
+				@unlink($path);
+
+				throw $e;
+			}
+
+			fclose($fh);
+
+			return $path;
+		} finally {
+			umask($oldUmask);
+		}
 	}
 
 	/**
@@ -168,7 +278,7 @@ final class IpmiClient {
 		];
 
 		$baseEnv = [
-			'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+			'PATH'   => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
 			'LC_ALL' => 'C',
 		];
 
@@ -185,11 +295,17 @@ final class IpmiClient {
 		$stderr   = '';
 		$deadline = microtime(true) + max(1, $timeoutSeconds);
 		$timedOut = false;
+		$exitCode = null;
 
 		try {
 			while (true) {
 				$status = proc_get_status($process);
-				$read   = [];
+
+				if (!$status['running'] && $exitCode === null && $status['exitcode'] !== -1) {
+					$exitCode = $status['exitcode'];
+				}
+
+				$read = [];
 
 				if (!feof($pipes[1])) {
 					$read[] = $pipes[1];
@@ -245,12 +361,16 @@ final class IpmiClient {
 		} finally {
 			fclose($pipes[1]);
 			fclose($pipes[2]);
-			$exit = proc_close($process);
+			$closedExit = proc_close($process);
 		}
 
 		if ($timedOut) {
 			throw new ClientError(FailureClass::Timeout, 0, true);
 		}
+
+		// On PHP 8.2, proc_close() returns -1 once proc_get_status() has reaped
+		// the child; fall back to the first terminal exit code observed above.
+		$exit = $closedExit === -1 && $exitCode !== null ? $exitCode : $closedExit;
 
 		return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
 	}

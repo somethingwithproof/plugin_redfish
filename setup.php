@@ -252,16 +252,36 @@ function redfish_maint(): \Somethingwithproof\Redfish\MaintWindow {
 }
 
 /**
+ * Return the main database connection when running on an online remote poller,
+ * or false on the main poller or while offline.
+ *
+ * @return \PDO|false
+ */
+function redfish_main_connection(): \PDO|false {
+	global $config, $remote_db_cnn_id;
+
+	$pollerId = isset($config['poller_id']) && is_numeric($config['poller_id']) ? (int) $config['poller_id'] : 1;
+	$connMode = isset($config['connection']) && is_string($config['connection']) ? $config['connection'] : 'online';
+
+	if ($pollerId > 1 && $connMode !== 'offline' && isset($remote_db_cnn_id) && $remote_db_cnn_id instanceof \PDO) {
+		return $remote_db_cnn_id;
+	}
+
+	return false;
+}
+
+/**
  * Rack summary script.
  *
  * @return \Somethingwithproof\Redfish\RackSummaryScript
  */
 function redfish_rack_summary_script(): \Somethingwithproof\Redfish\RackSummaryScript {
-	$clock = new \Somethingwithproof\Redfish\SystemClock();
+	$clock    = new \Somethingwithproof\Redfish\SystemClock();
+	$mainConn = redfish_main_connection();
 
 	return new \Somethingwithproof\Redfish\RackSummaryScript(
 		redfish_racks(),
-		new \Somethingwithproof\Redfish\NodeCacheRepository(false),
+		new \Somethingwithproof\Redfish\NodeCacheRepository($mainConn !== false ? $mainConn : false),
 		\Somethingwithproof\Redfish\FreshnessEvaluator::fromSettings($clock, redfish_settings())
 	);
 }
@@ -698,8 +718,10 @@ function redfish_php_binary(): string {
  * @return \Somethingwithproof\Redfish\Collector
  */
 function redfish_collector(int $pollerId, int $worker): \Somethingwithproof\Redfish\Collector {
-	$clock    = new \Somethingwithproof\Redfish\SystemClock();
-	$settings = redfish_settings();
+	$clock        = new \Somethingwithproof\Redfish\SystemClock();
+	$settings     = redfish_settings();
+	$mainConn     = $pollerId > \Somethingwithproof\Redfish\Bmc::MAIN_POLLER ? redfish_main_connection() : false;
+	$mainReadings = $mainConn !== false ? new \Somethingwithproof\Redfish\ReadingRepository($mainConn) : null;
 
 	return new \Somethingwithproof\Redfish\Collector(
 		redfish_bmcs(),
@@ -712,7 +734,8 @@ function redfish_collector(int $pollerId, int $worker): \Somethingwithproof\Redf
 		$settings,
 		$clock,
 		'p' . $pollerId . 'w' . $worker . '-' . getmypid() . '-' . bin2hex(random_bytes(4)),
-		new \Somethingwithproof\Redfish\IpmiClient()
+		new \Somethingwithproof\Redfish\IpmiClient(),
+		$mainReadings
 	);
 }
 

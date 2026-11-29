@@ -302,6 +302,7 @@ final class BmcRepository {
 			$statements[] = ["DELETE FROM $table WHERE bmc_id = ?", [$id]];
 		}
 
+		$statements[] = ['UPDATE plugin_redfish_rack_member SET bmc_id = 0 WHERE bmc_id = ?', [$id]];
 		$statements[] = ['DELETE FROM plugin_redfish_bmc WHERE id = ?', [$id]];
 
 		for ($attempt = 0; $attempt < self::DELETE_ATTEMPTS; $attempt++) {

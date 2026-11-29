@@ -128,6 +128,11 @@ it('serves read-only remote_agent health and refuses non-identifier parameters',
 
 	expect($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'address' => '10.0.0.1'])['error'])->toBe('parameter_refused')
 		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'password' => 'x'])['error'])->toBe('parameter_refused')
+		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'poller_id' => '2x'])['error'])->toBe('invalid_identifier')
+		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'bmc_id' => 'bad'])['error'])->toBe('invalid_identifier')
+		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'poller_id' => -1])['error'])->toBe('invalid_identifier')
+		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'poller_id' => 0])['ok'])->toBeTrue()
+		->and($rep->handleRemoteAgent(['action' => Replication::AGENT_ACTION_HEALTH, 'poller_id' => '0'])['ok'])->toBeTrue()
 		->and($rep->handleRemoteAgent(['action' => 'reboot_bmc'])['error'])->toBe('unsupported_action');
 });
 
@@ -146,4 +151,45 @@ it('evaluates one-time and recurring Cacti Maint schedules accurately', function
 	$maint = new MaintWindow(new MaintRepository(false), new FixedClock(1500), static fn (int $hostId): bool => $hostId === 77);
 	expect($maint->activeForHost(77))->toBe(['active' => true, 'schedule_id' => 0, 'name' => 'maintenance'])
 		->and($maint->activeForHost(88))->toBeNull();
+
+	// Global Maint schedule (h.host = 0) applies to all hosts when plugin callback is absent.
+	$GLOBALS['__redfish_db_rows'] = [
+		'information_schema.TABLES' => [[2]],
+		'(h.host = ? OR h.host = 0)' => [['id' => 9, 'name' => 'Global Window', 'mtype' => 1, 'stime' => 1000, 'etime' => 2000, 'minterval' => 0]],
+	];
+	$dbMaint = new MaintWindow(new MaintRepository(false), new FixedClock(1500));
+	expect($dbMaint->activeForHost(99))->toBe(['active' => true, 'schedule_id' => 9, 'name' => 'Global Window']);
+});
+
+it('mirrors remotely collected BMC readings to the main database when owned by that poller', function () {
+	$now      = 1_800_000_000;
+	$readings = new \Somethingwithproof\Redfish\ReadingRepository(false);
+	$health   = new \Somethingwithproof\Redfish\BmcHealth(10, $now, $now, 0.5, \Somethingwithproof\Redfish\Reachability::Reachable, null, $now);
+	$obs      = new \Somethingwithproof\Redfish\Observation();
+	$obs->add(new \Somethingwithproof\Redfish\Reading(\Somethingwithproof\Redfish\Member::NODE, 'power_watts', 350.0, 'W', \Somethingwithproof\Redfish\Reading::SOURCE_NODE, 'node.power'));
+
+	// Refuses main poller id (1) or invalid BMC id.
+	expect($readings->mirrorFromRemote(10, 1, $now, $health, null, $obs, true, false))->toBeFalse()
+		->and($readings->mirrorFromRemote(0, 2, $now, $health, null, $obs, true, false))->toBeFalse();
+
+	// Refuses BMC not owned by reporting poller.
+	$GLOBALS['__redfish_db_rows'] = [
+		'SELECT COUNT(*) FROM plugin_redfish_bmc WHERE id = ? AND poller_id = ?' => [[0]],
+	];
+	$GLOBALS['__redfish_db_exec'] = [];
+	expect($readings->mirrorFromRemote(10, 2, $now, $health, null, $obs, true, false))->toBeFalse();
+	expect(array_column($GLOBALS['__redfish_db_exec'], 'sql'))->toContain('ROLLBACK');
+
+	// Succeeds and writes readings + health when owned by reporting remote poller.
+	$GLOBALS['__redfish_db_rows'] = [
+		'SELECT COUNT(*) FROM plugin_redfish_bmc WHERE id = ? AND poller_id = ?' => [[1]],
+	];
+	$GLOBALS['__redfish_db_exec'] = [];
+	expect($readings->mirrorFromRemote(10, 2, $now, $health, null, $obs, true, false))->toBeTrue();
+
+	$sqls = array_column($GLOBALS['__redfish_db_exec'], 'sql');
+	expect($sqls)->toContain('BEGIN')
+		->and($sqls)->toContain('COMMIT')
+		->and(implode("\n", $sqls))->toContain('REPLACE INTO plugin_redfish_reading')
+		->and(implode("\n", $sqls))->toContain('INSERT INTO plugin_redfish_health');
 });

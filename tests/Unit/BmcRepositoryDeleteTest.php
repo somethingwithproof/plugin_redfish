@@ -43,6 +43,7 @@ it('deletes the BMC and its cache in one transaction without @@in_transaction', 
 	expect($log['BEGIN'])->toBe(1)
 		->and($log['COMMIT'])->toBe(1)
 		->and($log)->not->toHaveKey('ROLLBACK')
+		->and($log['UPDATE plugin_redfish_rack_member SET bmc_id = 0 WHERE bmc_id = ?'])->toBe(1)
 		->and($log['DELETE FROM plugin_redfish_bmc WHERE id = ?'])->toBe(1);
 
 	foreach (array_keys($log) as $sql) {

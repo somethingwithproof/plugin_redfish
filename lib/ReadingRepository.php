@@ -46,9 +46,77 @@ final class ReadingRepository {
 		}
 
 		$held = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_redfish_lease WHERE bmc_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$bmcId, $holder, $now], '', true, $this->connection) === 1;
-		$ok   = $held;
+		$ok   = $held && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
 
-		if ($ok && $plan !== null) {
+		if (!$ok || !db_commit_transaction($this->connection)) {
+			db_rollback_transaction($this->connection);
+
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Mirror one remotely collected BMC's readings, members, discovery, and health
+	 * to the main Cacti database so multi-poller rack power summaries and main
+	 * health views see remotely polled members. Verifies the BMC is owned by the
+	 * reporting remote poller before writing.
+	 *
+	 * @param int            $bmcId       BMC identifier
+	 * @param int            $pollerId    reporting remote poller identifier (> MAIN_POLLER)
+	 * @param int            $now         observation timestamp
+	 * @param BmcHealth      $health      updated health snapshot
+	 * @param ?DiscoveryPlan $plan        newly discovered plan, if any
+	 * @param ?Observation   $observation collected readings and members
+	 * @param bool           $complete    every target was read
+	 * @param bool           $markStale   mark discovery stale
+	 * @return bool
+	 */
+	public function mirrorFromRemote(int $bmcId, int $pollerId, int $now, BmcHealth $health, ?DiscoveryPlan $plan, ?Observation $observation, bool $complete, bool $markStale): bool {
+		if ($bmcId <= 0 || $pollerId <= Bmc::MAIN_POLLER) {
+			return false;
+		}
+
+		if (!db_begin_transaction($this->connection)) {
+			return false;
+		}
+
+		$owned = (int) db_fetch_cell_prepared(
+			'SELECT COUNT(*) FROM plugin_redfish_bmc WHERE id = ? AND poller_id = ?',
+			[$bmcId, $pollerId],
+			'',
+			true,
+			$this->connection
+		) === 1;
+
+		$ok = $owned && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
+
+		if (!$ok || !db_commit_transaction($this->connection)) {
+			db_rollback_transaction($this->connection);
+
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Write discovery, members, readings, and health inside an open transaction.
+	 *
+	 * @param int            $bmcId
+	 * @param int            $now
+	 * @param BmcHealth      $health
+	 * @param ?DiscoveryPlan $plan
+	 * @param ?Observation   $observation
+	 * @param bool           $complete
+	 * @param bool           $markStale
+	 * @return bool
+	 */
+	private function writeResults(int $bmcId, int $now, BmcHealth $health, ?DiscoveryPlan $plan, ?Observation $observation, bool $complete, bool $markStale): bool {
+		$ok = true;
+
+		if ($plan !== null) {
 			$ok = (bool) db_execute_prepared('REPLACE INTO plugin_redfish_discovery (bmc_id, fingerprint, redfish_version, vendor, product, family, features, sessions_path, generation, chassis, targets, plan, status, stale, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
 				$bmcId, $plan->fingerprint, $plan->redfishVersion, $plan->vendor, $plan->product, $plan->family, implode(',', $plan->features), $plan->sessionsPath,
 				$plan->generation(), count($plan->chassis), count($plan->targets), $plan->planJson(), 'ok', '', $now,
@@ -84,13 +152,7 @@ final class ReadingRepository {
 			$ok      = (bool) db_execute_prepared('INSERT INTO plugin_redfish_health (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ") ON DUPLICATE KEY UPDATE $update", array_values($row), true, $this->connection);
 		}
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
-
-			return false;
-		}
-
-		return true;
+		return $ok;
 	}
 
 	/**

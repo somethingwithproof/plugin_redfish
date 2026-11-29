@@ -173,16 +173,30 @@ final class RackRepository {
 
 	/**
 	 * Assign a device to a rack. Because host_id is primary key, a device
-	 * belongs to at most one rack (REQ-RACK-002).
+	 * belongs to at most one rack (REQ-RACK-002). When bmcId is positive, the
+	 * referenced BMC must exist and belong to the same host.
 	 */
 	public function assignHost(int $rackId, int $hostId, int $bmcId, int $unitPosition, int $userId): bool {
-		if ($rackId <= 0 || $hostId <= 0) {
+		if ($rackId <= 0 || $hostId <= 0 || $bmcId < 0) {
 			return false;
+		}
+
+		if ($bmcId > 0) {
+			$bmcRow = db_fetch_row_prepared(
+				'SELECT host_id FROM plugin_redfish_bmc WHERE id = ?',
+				[$bmcId],
+				true,
+				$this->connection
+			);
+
+			if (!is_array($bmcRow) || $bmcRow === [] || Row::int($bmcRow, 'host_id', 0, 0) !== $hostId) {
+				return false;
+			}
 		}
 
 		$ok = (bool) db_execute_prepared(
 			'REPLACE INTO plugin_redfish_rack_member (host_id, rack_id, bmc_id, unit_position, added_at) VALUES (?, ?, ?, ?, ?)',
-			[$hostId, $rackId, max(0, $bmcId), max(0, $unitPosition), $this->clock->now()],
+			[$hostId, $rackId, $bmcId, max(0, $unitPosition), $this->clock->now()],
 			true,
 			$this->connection
 		);

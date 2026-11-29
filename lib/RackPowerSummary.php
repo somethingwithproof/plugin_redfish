@@ -22,11 +22,12 @@ namespace Somethingwithproof\Redfish;
 /**
  * Pure rack power rollup calculator (REQ-RACK-010 to REQ-RACK-013).
  *
- * Aggregates fresh node power_watts across rack members and computes coverage,
- * power budget utilization, and headroom. When member coverage falls below the
- * rack's configured coverage floor, power_watts, utilization_pct, and
- * headroom_watts read as null (U) so collector failures never appear as a
- * power drop.
+ * Aggregates fresh node power_watts across reporting rack members and computes
+ * coverage, power budget utilization, and headroom. When reporting-member
+ * coverage falls below the rack's configured min_coverage_pct floor,
+ * power_watts, utilization_pct, and headroom_watts read as null (U). At or
+ * above the floor, the sum of reporting members is returned and coverage_pct
+ * indicates any missing members.
  */
 final readonly class RackPowerSummary {
 	/**
@@ -89,8 +90,9 @@ final readonly class RackPowerSummary {
 			}
 		}
 
-		$coveragePct = $total > 0 ? round(($reporting / $total) * 100.0, 2) : 0.0;
-		$meetsFloor  = $total > 0 && $reporting > 0 && $coveragePct >= $rack->minCoveragePct;
+		$rawCoverage = $total > 0 ? ($reporting * 100.0) / $total : 0.0;
+		$coveragePct = round($rawCoverage, 2);
+		$meetsFloor  = $total > 0 && $reporting > 0 && $rawCoverage >= $rack->minCoveragePct;
 		$powerWatts  = $meetsFloor ? round($sumWatts, 2) : null;
 		$budget      = $rack->powerBudgetWatts;
 		$utilization = ($powerWatts !== null && $budget !== null && $budget > 0.0) ? round(($powerWatts / $budget) * 100.0, 2) : null;

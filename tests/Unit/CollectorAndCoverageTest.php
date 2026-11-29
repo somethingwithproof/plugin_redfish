@@ -251,6 +251,7 @@ it('exercises RackRepository, CredentialRepository, and BmcRepository CRUD and a
 		'FROM plugin_redfish_rack WHERE site_id = ? AND name = ?' => [['id' => 1, 'site_id' => 2, 'name' => 'R1', 'power_budget_watts' => 4000.0, 'min_coverage_pct' => 80.0, 'notes' => '']],
 		'FROM plugin_redfish_rack ORDER BY' => [['id' => 1, 'site_id' => 2, 'name' => 'R1', 'power_budget_watts' => 4000.0, 'min_coverage_pct' => 80.0, 'notes' => '']],
 		'FROM plugin_redfish_rack_member WHERE rack_id = ?' => [['host_id' => 10, 'rack_id' => 1, 'bmc_id' => 5, 'unit_position' => 2]],
+		'SELECT host_id FROM plugin_redfish_bmc WHERE id = ?' => [['host_id' => 10]],
 		'SELECT rack_id FROM plugin_redfish_rack_member' => [[1]],
 		'FROM host WHERE location !=' => [['id' => 10, 'site_id' => 2, 'location' => 'RowA']],
 	];
@@ -263,6 +264,8 @@ it('exercises RackRepository, CredentialRepository, and BmcRepository CRUD and a
 		->and($racks->save(new Rack(1, 2, 'R1', 4500.0, 80.0), 1))->toBe(1)
 		->and($racks->assignHost(0, 10, 5, 2, 1))->toBeFalse()
 		->and($racks->assignHost(1, 10, 5, 2, 1))->toBeTrue()
+		->and($racks->assignHost(1, 99, 5, 2, 1))->toBeFalse()
+		->and($racks->assignHost(1, 10, 0, 2, 1))->toBeTrue()
 		->and($racks->removeHost(0, 1))->toBeFalse()
 		->and($racks->removeHost(10, 1))->toBeTrue()
 		->and($racks->removeHosts([]))->toBe(0)

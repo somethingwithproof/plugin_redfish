@@ -76,6 +76,7 @@ final class Collector {
 	 * @param Clock $clock
 	 * @param string $holder
 	 * @param IpmiClient|null $ipmi
+	 * @param ReadingRepository|null $mainReadings main Cacti DB reading repository for remote poller mirroring
 	 */
 	public function __construct(
 		private readonly BmcRepository $bmcs,
@@ -89,6 +90,7 @@ final class Collector {
 		private readonly Clock $clock,
 		private readonly string $holder,
 		private readonly ?IpmiClient $ipmi = null,
+		private readonly ?ReadingRepository $mainReadings = null,
 	) {
 	}
 
@@ -485,6 +487,18 @@ final class Collector {
 
 		if (!$this->readings->commit($bmc->id, $this->holder, $now, $health, $plan, $obs, $complete, $markStale)) {
 			Log::warning(sprintf('BMC %d: results were not written because the lease was lost or the database refused them', $bmc->id));
+
+			return;
+		}
+
+		if ($this->mainReadings !== null && $bmc->pollerId > Bmc::MAIN_POLLER) {
+			try {
+				if (!$this->mainReadings->mirrorFromRemote($bmc->id, $bmc->pollerId, $now, $health, $plan, $obs, $complete, $markStale)) {
+					Log::warning(sprintf('BMC %d: remote readings could not be mirrored to the main database', $bmc->id));
+				}
+			} catch (\Throwable) {
+				Log::warning(sprintf('BMC %d: main database unavailable while mirroring remote readings', $bmc->id));
+			}
 		}
 	}
 }

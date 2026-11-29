@@ -32,6 +32,8 @@ if (PHP_SAPI !== 'cli') {
 	exit(1);
 }
 
+$redfish_orig_cwd = getcwd();
+
 chdir(dirname(__DIR__, 3));
 
 require('./include/cli_check.php');
@@ -43,13 +45,18 @@ if (redfish_refuse_unsupported()) {
 
 redfish_boot();
 
+$redfish_argv  = array_slice($_SERVER['argv'], 1);
+$redfish_cmd   = isset($redfish_argv[0]) ? $redfish_argv[0] : '';
 $redfish_stdin = '';
 
-if (!stream_isatty(STDIN)) {
+if (in_array($redfish_cmd, array('validate', 'plan', 'apply'), true)
+	&& !\Somethingwithproof\Redfish\Cli::hasFileArgument(array_slice($redfish_argv, 1))
+	&& !stream_isatty(STDIN)
+) {
 	$redfish_stdin = (string) stream_get_contents(STDIN);
 }
 
-$redfish_result = redfish_cli()->run(array_slice($_SERVER['argv'], 1), $redfish_stdin);
+$redfish_result = redfish_cli()->run($redfish_argv, $redfish_stdin, is_string($redfish_orig_cwd) ? $redfish_orig_cwd : null);
 
 if ($redfish_result['stdout'] !== '') {
 	fwrite(STDOUT, $redfish_result['stdout']);

@@ -87,8 +87,9 @@ final class IpmiNormalizer {
 		$ambient    = null;
 
 		foreach (self::sdrRows($output) as $row) {
-			$id  = $row['name'];
-			$key = Member::key(self::CHASSIS_ID, 'temperature', $id);
+			$name     = $row['name'];
+			$memberId = $row['id'] !== '' ? $row['id'] : $name;
+			$key      = Member::key(self::CHASSIS_ID, 'temperature', $memberId);
 
 			if ($key === null || isset($obs->members[$key])) {
 				continue;
@@ -98,13 +99,13 @@ final class IpmiNormalizer {
 			$value  = $absent ? null : self::parseTemperature($row['reading']);
 			$health = $absent ? null : self::sdrHealthCode($row['status'], $row['reading']);
 
-			$obs->member(new Member($key, 'temperature', self::CHASSIS_ID, $id, Reading::SOURCE_IPMI_SDR, $absent));
+			$obs->member(new Member($key, 'temperature', self::CHASSIS_ID, $name, Reading::SOURCE_IPMI_SDR, $absent));
 			$obs->add(new Reading($key, 'health_code', $health, '', Reading::SOURCE_IPMI_SDR, 'ipmi.sdr.status', $row['status']));
 
 			if (!$absent) {
 				$obs->add(new Reading($key, 'temperature_celsius', $value, 'Cel', Reading::SOURCE_IPMI_SDR, 'ipmi.sdr.temperature', $row['status']));
 
-				$lower = strtolower($id);
+				$lower = strtolower($name);
 
 				if ($inlet === null && $value !== null && str_contains($lower, 'inlet')) {
 					$inlet = $value;
@@ -136,8 +137,9 @@ final class IpmiNormalizer {
 		$obs = new Observation();
 
 		foreach (self::sdrRows($output) as $row) {
-			$id  = $row['name'];
-			$key = Member::key(self::CHASSIS_ID, 'fan', $id);
+			$name     = $row['name'];
+			$memberId = $row['id'] !== '' ? $row['id'] : $name;
+			$key      = Member::key(self::CHASSIS_ID, 'fan', $memberId);
 
 			if ($key === null || isset($obs->members[$key])) {
 				continue;
@@ -146,7 +148,7 @@ final class IpmiNormalizer {
 			$absent = self::isAbsent($row['status'], $row['reading']);
 			$health = $absent ? null : self::sdrHealthCode($row['status'], $row['reading']);
 
-			$obs->member(new Member($key, 'fan', self::CHASSIS_ID, $id, Reading::SOURCE_IPMI_SDR, $absent));
+			$obs->member(new Member($key, 'fan', self::CHASSIS_ID, $name, Reading::SOURCE_IPMI_SDR, $absent));
 			$obs->add(new Reading($key, 'health_code', $health, '', Reading::SOURCE_IPMI_SDR, 'ipmi.sdr.status', $row['status']));
 
 			if (!$absent) {
@@ -168,8 +170,8 @@ final class IpmiNormalizer {
 		$lossCount      = 0;
 
 		foreach (self::sdrRows($output) as $row) {
-			$id    = $row['name'];
-			$lower = strtolower($id . ' ' . $row['reading']);
+			$name  = $row['name'];
+			$lower = strtolower($name . ' ' . $row['reading']);
 
 			if (str_contains($lower, 'redundancy') && !str_contains($lower, 'watts')) {
 				if (str_contains($lower, 'redundancy lost') || str_contains($lower, 'non-redundant') || str_contains($lower, 'insufficient')) {
@@ -185,7 +187,8 @@ final class IpmiNormalizer {
 				continue;
 			}
 
-			$key = Member::key(self::CHASSIS_ID, 'psu', $id);
+			$memberId = $row['id'] !== '' ? $row['id'] : $name;
+			$key      = Member::key(self::CHASSIS_ID, 'psu', $memberId);
 
 			if ($key === null || isset($obs->members[$key])) {
 				continue;
@@ -194,14 +197,14 @@ final class IpmiNormalizer {
 			$absent = self::isAbsent($row['status'], $row['reading']);
 			$health = $absent ? null : self::sdrHealthCode($row['status'], $row['reading']);
 
-			$obs->member(new Member($key, 'psu', self::CHASSIS_ID, $id, Reading::SOURCE_IPMI_SDR, $absent));
+			$obs->member(new Member($key, 'psu', self::CHASSIS_ID, $name, Reading::SOURCE_IPMI_SDR, $absent));
 			$obs->add(new Reading($key, 'health_code', $health, '', Reading::SOURCE_IPMI_SDR, 'ipmi.sdr.status', $row['status']));
 
 			if (!$absent) {
 				$watts = self::parseWatts($row['reading']);
 
 				if ($watts !== null) {
-					$nameLower = strtolower($id);
+					$nameLower = strtolower($name);
 					$metric    = str_contains($nameLower, 'out') ? 'psu_output_watts' : 'psu_input_watts';
 					$obs->add(new Reading($key, $metric, $watts, 'W', Reading::SOURCE_IPMI_SDR, 'ipmi.sdr.psu_watts', $row['status']));
 				}
@@ -277,7 +280,7 @@ final class IpmiNormalizer {
 	/**
 	 * Parse pipe-delimited SDR lines: "Name | SensorID | Status | Entity | Reading".
 	 *
-	 * @return list<array{name: string, status: string, reading: string}>
+	 * @return list<array{id: string, name: string, status: string, reading: string}>
 	 */
 	private static function sdrRows(string $output): array {
 		$rows  = [];
@@ -306,14 +309,17 @@ final class IpmiNormalizer {
 
 			// Standard 5-column "sdr type ..." or 3-column "sdr list" format.
 			if (count($parts) >= 5) {
-				$status  = strtolower($parts[2]);
-				$reading = $parts[4];
+				$sensorId = $parts[1];
+				$status   = strtolower($parts[2]);
+				$reading  = $parts[4];
 			} else {
-				$reading = $parts[1];
-				$status  = strtolower($parts[2]);
+				$sensorId = '';
+				$reading  = $parts[1];
+				$status   = strtolower($parts[2]);
 			}
 
 			$rows[] = [
+				'id'      => substr($sensorId, 0, 60),
 				'name'    => substr($name, 0, 255),
 				'status'  => substr($status, 0, 32),
 				'reading' => $reading,
@@ -388,7 +394,7 @@ final class IpmiNormalizer {
 			return [(float) $match[1], 'RPM'];
 		}
 
-		if (preg_match('/([0-9]+(?:\.[0-9]+)?)\s*(?:percent|%)\b/i', $reading, $match) === 1) {
+		if (preg_match('/([0-9]+(?:\.[0-9]+)?)\s*(?:percent\b|%(?:\s|$))/i', $reading, $match) === 1) {
 			return [(float) $match[1], '%'];
 		}
 

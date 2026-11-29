@@ -63,7 +63,7 @@ final class MaintRepository {
 			"SELECT s.id, s.name, s.mtype, s.stime, s.etime, s.minterval
 				FROM plugin_maint_schedules AS s
 				INNER JOIN plugin_maint_hosts AS h ON h.schedule = s.id
-				WHERE h.type = 1 AND h.host = ? AND s.enabled = 'on'
+				WHERE h.type = 1 AND (h.host = ? OR h.host = 0) AND s.enabled = 'on'
 				ORDER BY s.id",
 			[$hostId],
 			true,

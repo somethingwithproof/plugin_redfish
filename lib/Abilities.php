@@ -208,9 +208,10 @@ final class Abilities {
 									'members_reporting'  => ['type' => 'integer'],
 									'coverage_pct'       => ['type' => 'number'],
 									'min_coverage_pct'   => ['type' => 'number'],
-									'over_budget'        => ['type' => 'boolean'],
+									'over_budget'        => ['type' => ['boolean', 'null']],
+									'scope_complete'     => ['type' => 'boolean'],
 								],
-								'required'             => ['rack_id', 'site_id', 'name', 'power_watts', 'power_budget_watts', 'utilization_pct', 'headroom_watts', 'members_total', 'members_reporting', 'coverage_pct', 'min_coverage_pct', 'over_budget'],
+								'required'             => ['rack_id', 'site_id', 'name', 'power_watts', 'power_budget_watts', 'utilization_pct', 'headroom_watts', 'members_total', 'members_reporting', 'coverage_pct', 'min_coverage_pct', 'over_budget', 'scope_complete'],
 								'additionalProperties' => false,
 							],
 						],
@@ -220,7 +221,7 @@ final class Abilities {
 				],
 				'annotations' => self::ANNOTATIONS,
 				'permission'  => $permission,
-				'execute'     => static function (int $userId, \stdClass|array $args = []) use ($canView, $scope, $racks, $caches, $freshness): array {
+				'execute'     => static function (int $userId, \stdClass|array $args = []) use ($canView, $scope, $bmcs, $racks, $caches, $freshness): array {
 					if (!$canView($userId)) {
 						return ['ok' => false, 'racks' => []];
 					}
@@ -228,6 +229,7 @@ final class Abilities {
 					$input     = is_array($args) ? $args : (array) $args;
 					$rackId    = Row::int($input, 'rack_id', 0, 0);
 					$rackRepo  = $racks();
+					$bmcRepo   = $bmcs();
 					$cacheRepo = $caches();
 					$freshEval = $freshness();
 					$devScope  = $scope($userId);
@@ -236,18 +238,49 @@ final class Abilities {
 
 					foreach ($targets as $rack) {
 						$memberCaches = [];
+						$excluded     = 0;
 
 						foreach ($rackRepo->members($rack->id) as $member) {
 							if (!$devScope->allows($member['host_id'])) {
+								$excluded++;
+
 								continue;
 							}
 
-							$memberCaches[] = $member['bmc_id'] > 0
-								? $cacheRepo->forBmc($member['bmc_id'])
-								: $cacheRepo->forHost($member['host_id']);
+							$bmcId = $member['bmc_id'];
+
+							if ($bmcId > 0) {
+								$bmc = $bmcRepo->find($bmcId);
+
+								if ($bmc !== null) {
+									if (!$devScope->allowsBmc($bmc) || $bmc->hostId !== $member['host_id']) {
+										$excluded++;
+
+										continue;
+									}
+
+									$memberCaches[] = $cacheRepo->forBmc($bmcId);
+								} else {
+									$memberCaches[] = $cacheRepo->forHost($member['host_id']);
+								}
+							} else {
+								$memberCaches[] = $cacheRepo->forHost($member['host_id']);
+							}
 						}
 
-						$summaries[] = RackPowerSummary::compute($rack, $memberCaches, $freshEval)->toArray();
+						$row                   = RackPowerSummary::compute($rack, $memberCaches, $freshEval)->toArray();
+						$row['scope_complete'] = $excluded === 0;
+
+						if ($excluded > 0) {
+							// Omit full-rack totals and budget assessment when device scope
+							// hides any rack member, without exposing hidden readings.
+							$row['power_watts']     = null;
+							$row['utilization_pct'] = null;
+							$row['headroom_watts']  = null;
+							$row['over_budget']     = null;
+						}
+
+						$summaries[] = $row;
 					}
 
 					return ['ok' => true, 'racks' => array_slice($summaries, 0, 500)];
@@ -324,7 +357,7 @@ final class Abilities {
 				],
 				'annotations' => self::ANNOTATIONS,
 				'permission'  => $permission,
-				'execute'     => static function (int $userId, \stdClass|array $args = []) use ($canView, $isAdmin, $scope, $bmcs, $health, $maint, $settings, $clock): array {
+				'execute'     => static function (int $userId, \stdClass|array $args = []) use ($canView, $isAdmin, $scope, $bmcs, $credentials, $health, $maint, $settings, $clock): array {
 					if (!$canView($userId)) {
 						return ['ok' => false, 'runs' => [], 'bmcs' => [], 'warnings' => []];
 					}
@@ -333,10 +366,12 @@ final class Abilities {
 					$admin      = $isAdmin($userId);
 					$bmcId      = Row::int($input, 'bmc_id', 0, 0);
 					$visible    = HealthPage::visible($scope($userId)->filter($bmcs()->all()), $admin);
+					$credRepo   = $credentials();
 					$healthRepo = $health();
 					$maintWin   = $maint();
 					$healthMap  = [];
 					$hasCred    = [];
+					$selected   = [];
 					$items      = [];
 
 					foreach ($visible as $bmc) {
@@ -344,9 +379,10 @@ final class Abilities {
 							continue;
 						}
 
-						$h                  = $healthRepo->find($bmc->id) ?? new BmcHealth($bmc->id);
+						$h                   = $healthRepo->find($bmc->id) ?? new BmcHealth($bmc->id);
 						$healthMap[$bmc->id] = $h;
-						$hasCred[$bmc->id]   = $bmc->credentialId > 0;
+						$hasCred[$bmc->id]   = $bmc->credentialId > 0 && $credRepo->hasSecret($bmc->credentialId, CredentialRepository::PASSWORD);
+						$selected[]          = $bmc;
 						$activeMaint         = $maintWin->activeForHost($bmc->hostId);
 
 						$items[] = [
@@ -370,7 +406,7 @@ final class Abilities {
 					$runs     = $healthRepo->runs();
 					$warnings = [];
 
-					foreach (HealthWarnings::for($visible, $healthMap, $hasCred, null, $runs, $settings(), $clock()->now()) as $w) {
+					foreach (HealthWarnings::for($selected, $healthMap, $hasCred, null, $runs, $settings(), $clock()->now()) as $w) {
 						if (!$w['admin'] || $admin) {
 							$warnings[] = $w['message'];
 						}
