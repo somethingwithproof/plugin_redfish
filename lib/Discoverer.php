@@ -202,7 +202,7 @@ final class Discoverer {
 
 			$fans = $this->optional($this->follow(Link::of($thermal[1], 'Fans')));
 
-			foreach ($fans === null ? [] : $this->members($fans[0], $fans[1], self::MAX_FANS) as $fanPath) {
+			foreach (!is_array($fans[1]['Members'] ?? null) ? [] : $this->members($fans[0], $fans[1], self::MAX_FANS) as $fanPath) {
 				$fan = $this->optional($fanPath);
 
 				if ($fan === null || !is_string($fan[1]['Id'] ?? null) || $fan[1]['Id'] === '') {
@@ -219,7 +219,7 @@ final class Discoverer {
 		if ($power !== null) {
 			$supplies = $this->optional($this->follow(Link::of($power[1], 'PowerSupplies')));
 
-			foreach ($supplies === null ? [] : $this->members($supplies[0], $supplies[1], self::MAX_PSUS) as $psuPath) {
+			foreach (!is_array($supplies[1]['Members'] ?? null) ? [] : $this->members($supplies[0], $supplies[1], self::MAX_PSUS) as $psuPath) {
 				$psu = $this->optional($psuPath);
 
 				if ($psu === null || !is_string($psu[1]['Id'] ?? null) || $psu[1]['Id'] === '') {
