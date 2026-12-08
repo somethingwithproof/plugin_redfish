@@ -273,3 +273,24 @@ it('backs off from the interval, doubling to the cap, at least Retry-After', fun
 		->and(Collector::dueAfter(300))->toBe(270)
 		->and(Collector::dueAfter(60))->toBe(54);
 });
+
+it('discovers every page of a Chassis collection and deduplicates repeated members', function () {
+	[$plan] = redfish_observe('legacy', function (FixtureTransport $fake) {
+		$path = '/redfish/v1/Chassis';
+		$first = $fake->resources[$path]['Members'][0];
+		$second = $path . '/2';
+		$fake->resources[$second] = $fake->resources[$first['@odata.id']];
+		$fake->resources[$second]['Id'] = '2';
+		$fake->resources[$path]['Members@odata.nextLink'] = '?$skip=1';
+		$fake->resources[$path . '?$skip=1'] = ['Members' => [$first, ['@odata.id' => $second]]];
+	});
+	expect(array_column($plan->chassis, 'id'))->toBe(['1', '2']);
+});
+
+it('rejects a repeated continuation before publishing partial inventory', function () {
+	expect(fn () => redfish_observe('legacy', function (FixtureTransport $fake) {
+		$path = '/redfish/v1/Chassis';
+		$fake->resources[$path]['Members@odata.nextLink'] = '?page=2';
+		$fake->resources[$path . '?page=2'] = ['Members' => [], 'Members@odata.nextLink' => '?page=2'];
+	}))->toThrow(ClientError::class, FailureClass::Malformed->value);
+});

@@ -86,7 +86,7 @@ final class Discoverer {
 		$chassis = [];
 		$targets = [];
 
-		foreach ($this->members($this->client->get($path), self::MAX_CHASSIS) as $chassisPath) {
+		foreach ($this->members($path, $this->client->get($path), self::MAX_CHASSIS) as $chassisPath) {
 			$resource = $this->client->get($chassisPath);
 			$id       = is_string($resource['Id'] ?? null) ? $resource['Id'] : '';
 
@@ -202,7 +202,7 @@ final class Discoverer {
 
 			$fans = $this->optional($this->follow(Link::of($thermal[1], 'Fans')));
 
-			foreach ($fans === null ? [] : $this->members($fans[1], self::MAX_FANS) as $fanPath) {
+			foreach ($fans === null ? [] : $this->members($fans[0], $fans[1], self::MAX_FANS) as $fanPath) {
 				$fan = $this->optional($fanPath);
 
 				if ($fan === null || !is_string($fan[1]['Id'] ?? null) || $fan[1]['Id'] === '') {
@@ -219,7 +219,7 @@ final class Discoverer {
 		if ($power !== null) {
 			$supplies = $this->optional($this->follow(Link::of($power[1], 'PowerSupplies')));
 
-			foreach ($supplies === null ? [] : $this->members($supplies[1], self::MAX_PSUS) as $psuPath) {
+			foreach ($supplies === null ? [] : $this->members($supplies[0], $supplies[1], self::MAX_PSUS) as $psuPath) {
 				$psu = $this->optional($psuPath);
 
 				if ($psu === null || !is_string($psu[1]['Id'] ?? null) || $psu[1]['Id'] === '') {
@@ -309,29 +309,47 @@ final class Discoverer {
 	}
 
 	/**
-	 * Member paths of a collection, at most $limit, refused links skipped.
+	 * Read every page within the request budget. Reject an incomplete collection before publishing inventory.
 	 *
 	 * @param array<string, mixed> $collection
 	 * @return list<string>
 	 */
-	private function members(array $collection, int $limit): array {
-		$paths = [];
-		$seen  = [];
-
-		foreach (is_array($collection['Members'] ?? null) ? $collection['Members'] : [] as $member) {
-			$path = is_array($member) ? $this->follow($member['@odata.id'] ?? null) : null;
-
-			if ($path !== null && !isset($seen[$path])) {
-				$seen[$path] = true;
-				$paths[]     = $path;
+	private function members(string $collectionPath, array $collection, int $limit): array {
+		$members = [];
+		$pages = [$collectionPath => true];
+		while (true) {
+			if (!is_array($collection['Members'] ?? null)) {
+				throw new ClientError(FailureClass::Malformed);
+			}
+			foreach ($collection['Members'] as $member) {
+				$path = is_array($member) ? $this->follow($member['@odata.id'] ?? null) : null;
+				if ($path !== null) {
+					$members[$path] = true;
+				}
+				if (count($members) > $limit) {
+					throw new ClientError(FailureClass::TooLarge);
+				}
+			}
+			$next = $collection['Members@odata.nextLink'] ?? null;
+			if ($next === null) {
+				return array_keys($members);
+			}
+			if (!is_string($next) || str_contains($next, '#')) {
+				throw new ClientError(FailureClass::Malformed);
 			}
 
-			if (count($paths) >= $limit) {
-				break;
+			[$base, $query] = array_pad(explode('?', $next, 2), 2, null);
+			$base = $base === '' ? $collectionPath : $this->follow($base);
+			if ($base === null || rtrim($base, '/') !== rtrim($collectionPath, '/') || $query === null) {
+				throw new ClientError(FailureClass::UrlRefused);
 			}
+			$page = $this->client->guard()->collectionPage($base, $query);
+			if ($page === null || isset($pages[$page])) {
+				throw new ClientError(FailureClass::Malformed);
+			}
+			$pages[$page] = true;
+			$collection = $this->client->get($page);
 		}
-
-		return $paths;
 	}
 
 	/**
