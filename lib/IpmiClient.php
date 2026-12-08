@@ -370,13 +370,8 @@ final class IpmiClient {
 				}
 			}
 		} finally {
-			if (isset($pipes[1]) && is_resource($pipes[1])) {
-				fclose($pipes[1]);
-			}
-
-			if (isset($pipes[2]) && is_resource($pipes[2])) {
-				fclose($pipes[2]);
-			}
+			fclose($pipes[1]);
+			fclose($pipes[2]);
 
 			$closedExit = proc_close($process);
 		}

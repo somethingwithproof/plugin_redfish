@@ -165,6 +165,22 @@ it('combines subsystem power with legacy fans without replacing either source', 
 		->and($fake->log())->not->toContain('GET /redfish/v1/Chassis/System.Embedded.1/Power');
 });
 
+it('uses legacy fans and supplies when subsystem collections omit their members', function () {
+	[, $obs] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) {
+		$chassis = '/redfish/v1/Chassis/System.Embedded.1';
+		$legacy = new FixtureTransport('legacy');
+		foreach (['Thermal', 'Power'] as $resource) {
+			$fake->resources[$chassis . '/' . $resource] = $legacy->resources['/redfish/v1/Chassis/1/' . $resource];
+		}
+		unset($fake->resources[$chassis . '/ThermalSubsystem/Fans']['Members']);
+		unset($fake->resources[$chassis . '/PowerSubsystem/PowerSupplies']['Members']);
+	});
+
+	expect(redfish_value($obs, 'System.Embedded.1/fan/Fan 1', 'fan_speed')[0])->toBe(35.0)
+		->and(redfish_value($obs, 'System.Embedded.1/psu/Power Supply 1', 'psu_output_watts')[0])->toBe(120.0)
+		->and(redfish_value($obs, 'node', 'power_watts')[0])->toBe(312.0);
+});
+
 it('preserves member identity and readings when firmware reorders collections', function (string $fixture) {
 	[, $before] = redfish_observe($fixture);
 	[, $after] = redfish_observe($fixture, function (FixtureTransport $fake) {
