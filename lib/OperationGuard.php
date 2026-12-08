@@ -45,6 +45,9 @@ final class OperationGuard {
 	 */
 	private string $sessionsPath = '';
 
+	/** The last continuation advertised for the collection being read. */
+	private ?string $collectionPage = null;
+
 	/** @var array<string, true> */
 	private array $deletable = [];
 
@@ -68,6 +71,19 @@ final class OperationGuard {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Permit a GET of the current collection with its server-issued continuation query.
+	 * The collection path has already been checked against the BMC origin.
+	 */
+	public function collectionPage(string $collection, string $query): ?string {
+		if (!self::readablePath($collection) || strlen($query) > 512
+			|| preg_match("/\A(?:[A-Za-z0-9_.~!$&'()*+,;=:@\/?-]|%[0-9a-fA-F]{2})+\z/D", $query) !== 1) {
+			return null;
+		}
+
+		return $this->collectionPage = $collection . '?' . $query;
 	}
 
 	/**
@@ -123,7 +139,7 @@ final class OperationGuard {
 	 */
 	public function check(HttpRequest $request): void {
 		$allowed = match ($request->method) {
-			'GET'    => self::readablePath($request->path) && $request->body === null,
+			'GET'    => (self::readablePath($request->path) || $request->path === $this->collectionPage) && $request->body === null,
 			'POST'   => $this->sessionsPath !== '' && $request->path === $this->sessionsPath,
 			'DELETE' => isset($this->deletable[$request->path]) && $request->body === null,
 			default  => false,

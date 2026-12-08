@@ -165,6 +165,22 @@ it('combines subsystem power with legacy fans without replacing either source', 
 		->and($fake->log())->not->toContain('GET /redfish/v1/Chassis/System.Embedded.1/Power');
 });
 
+it('uses legacy fans and supplies when subsystem collections omit their members', function () {
+	[, $obs] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) {
+		$chassis = '/redfish/v1/Chassis/System.Embedded.1';
+		$legacy = new FixtureTransport('legacy');
+		foreach (['Thermal', 'Power'] as $resource) {
+			$fake->resources[$chassis . '/' . $resource] = $legacy->resources['/redfish/v1/Chassis/1/' . $resource];
+		}
+		unset($fake->resources[$chassis . '/ThermalSubsystem/Fans']['Members']);
+		unset($fake->resources[$chassis . '/PowerSubsystem/PowerSupplies']['Members']);
+	});
+
+	expect(redfish_value($obs, 'System.Embedded.1/fan/Fan 1', 'fan_speed')[0])->toBe(35.0)
+		->and(redfish_value($obs, 'System.Embedded.1/psu/Power Supply 1', 'psu_output_watts')[0])->toBe(120.0)
+		->and(redfish_value($obs, 'node', 'power_watts')[0])->toBe(312.0);
+});
+
 it('preserves member identity and readings when firmware reorders collections', function (string $fixture) {
 	[, $before] = redfish_observe($fixture);
 	[, $after] = redfish_observe($fixture, function (FixtureTransport $fake) {
@@ -272,4 +288,25 @@ it('backs off from the interval, doubling to the cap, at least Retry-After', fun
 		->and(Collector::backoff(300, 1, 99999))->toBe(3600)
 		->and(Collector::dueAfter(300))->toBe(270)
 		->and(Collector::dueAfter(60))->toBe(54);
+});
+
+it('discovers every page of a Chassis collection and deduplicates repeated members', function () {
+	[$plan] = redfish_observe('legacy', function (FixtureTransport $fake) {
+		$path = '/redfish/v1/Chassis';
+		$first = $fake->resources[$path]['Members'][0];
+		$second = $path . '/2';
+		$fake->resources[$second] = $fake->resources[$first['@odata.id']];
+		$fake->resources[$second]['Id'] = '2';
+		$fake->resources[$path]['Members@odata.nextLink'] = '?$skip=1';
+		$fake->resources[$path . '?$skip=1'] = ['Members' => [$first, ['@odata.id' => $second]]];
+	});
+	expect(array_column($plan->chassis, 'id'))->toBe(['1', '2']);
+});
+
+it('rejects a repeated continuation before publishing partial inventory', function () {
+	expect(fn () => redfish_observe('legacy', function (FixtureTransport $fake) {
+		$path = '/redfish/v1/Chassis';
+		$fake->resources[$path]['Members@odata.nextLink'] = '?page=2';
+		$fake->resources[$path . '?page=2'] = ['Members' => [], 'Members@odata.nextLink' => '?page=2'];
+	}))->toThrow(ClientError::class, FailureClass::Malformed->value);
 });

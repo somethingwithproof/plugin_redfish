@@ -282,9 +282,20 @@ final class IpmiClient {
 			'LC_ALL' => 'C',
 		];
 
+		$pipes   = [];
 		$process = @proc_open($argv, $descriptors, $pipes, null, $baseEnv + $env);
 
-		if (!is_resource($process)) {
+		if (!is_resource($process) || !isset($pipes[1], $pipes[2]) || !is_resource($pipes[1]) || !is_resource($pipes[2])) {
+			foreach ($pipes as $pipe) {
+				if (is_resource($pipe)) {
+					fclose($pipe);
+				}
+			}
+
+			if (is_resource($process)) {
+				proc_close($process);
+			}
+
 			throw new ClientError(FailureClass::ServiceUnavailable);
 		}
 
@@ -361,6 +372,7 @@ final class IpmiClient {
 		} finally {
 			fclose($pipes[1]);
 			fclose($pipes[2]);
+
 			$closedExit = proc_close($process);
 		}
 
