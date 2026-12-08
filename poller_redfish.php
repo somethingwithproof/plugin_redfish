@@ -87,7 +87,9 @@ if ($redfish_worker > 0) {
 	exit(0);
 }
 
-if (!register_process_start('redfish', 'collector', $redfish_poller, $redfish_budget + 120)) {
+$redfish_lease    = $redfish_budget + (2 * ($redfish_settings->requestTimeout + 5)) + 120;
+
+if (!register_process_start('redfish', 'collector', $redfish_poller, $redfish_lease)) {
 	cacti_log('NOTE: A Redfish collector is already running on poller ' . $redfish_poller, false, 'REDFISH', POLLER_VERBOSITY_MEDIUM);
 	exit(0);
 }
