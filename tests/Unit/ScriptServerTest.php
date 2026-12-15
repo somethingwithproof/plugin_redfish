@@ -203,6 +203,43 @@ it('summarizes a current node', function () {
 	expect(redfish_summary())->toBe('power_watts:412 inlet_celsius:21.5 max_temp_celsius:71 fans_bad:1 psus_bad:1 health_code:1 age:60');
 });
 
+it('does not report zero faults when a present member lacks usable health', function (array $readings) {
+	redfish_cache([
+		['node', 'node', 'present', ['health_code' => [0.0, '', 30]]],
+		['1/fan/A', 'fan', 'present', $readings],
+		['1/psu/A', 'psu', 'present', ['health_code' => [0.0, '', 30]]],
+		['1/psu/B', 'psu', 'present', $readings],
+	]);
+
+	expect(redfish_summary())->toContain(' fans_bad:U psus_bad:U health_code:0 age:60');
+})->with([
+	'missing' => [[]],
+	'unknown' => [['health_code' => [null, '', 30]]],
+	'stale'   => [['health_code' => [0.0, '', 1801]]],
+]);
+
+it('keeps confirmed faults visible when another member has unknown health', function () {
+	redfish_cache([
+		['node', 'node', 'present', ['health_code' => [2.0, '', 30]]],
+		['1/fan/A', 'fan', 'present', []],
+		['1/fan/B', 'fan', 'present', ['health_code' => [2.0, '', 30]]],
+		['1/psu/A', 'psu', 'gone', [], true],
+		['1/psu/B', 'psu', 'present', []],
+	]);
+
+	expect(redfish_summary())->toContain(' fans_bad:1 psus_bad:1 ');
+});
+
+it('reports fault counts independently for each available inventory', function () {
+	redfish_cache([
+		['node', 'node', 'present', ['health_code' => [0.0, '', 30]]],
+		['1/fan/A', 'fan', 'present', ['health_code' => [0.0, '', 700]]],
+		['1/fan/A:secondary', 'fan', 'present', []],
+	]);
+
+	expect(redfish_summary())->toContain(' fans_bad:0 psus_bad:U ');
+});
+
 it('counts a fan or supply that was present and is now absent or gone as failed', function () {
 	$node = ['node', 'node', 'present', ['power_watts' => [412.0, 'W', 30], 'health_code' => [0.0, '', 30]]];
 

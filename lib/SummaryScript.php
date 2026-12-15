@@ -87,8 +87,8 @@ final class SummaryScript {
 		}
 
 		if ($out['health_code'] !== null) {
-			$out['fans_bad'] = (float) $this->bad($cache, 'fan');
-			$out['psus_bad'] = (float) $this->bad($cache, 'psu');
+			$out['fans_bad'] = $this->bad($cache, 'fan');
+			$out['psus_bad'] = $this->bad($cache, 'psu');
 		}
 
 		$since      = $cache->lastSuccess > 0 ? $cache->lastSuccess : $cache->registeredAt;
@@ -101,12 +101,16 @@ final class SummaryScript {
 	 * Members of a kind that failed: present with usable health of Warning or
 	 * worse, or missing (NodeCache::missing) since they were last accepted.
 	 * A second fan rotor shares its fan's health and is not counted twice;
-	 * a slot never seen present is not counted.
+	 * a slot never seen present is not counted. Keep confirmed failures
+	 * visible, but only report zero when the inventory is available and
+	 * every present member has usable health.
 	 */
-	private function bad(NodeCache $cache, string $kind): int {
-		$bad = 0;
+	private function bad(NodeCache $cache, string $kind): ?float {
+		$bad     = 0.0;
+		$unknown = false;
+		$members = $cache->membersOfUnsorted($kind);
 
-		foreach ($cache->membersOfUnsorted($kind) as $member) {
+		foreach ($members as $member) {
 			if (NodeCache::missing($member)) {
 				$bad++;
 
@@ -117,12 +121,16 @@ final class SummaryScript {
 				continue;
 			}
 
-			if (($cache->served($member['key'], 'health_code', $this->freshness) ?? 0.0) >= 1.0) {
+			$health = $cache->served($member['key'], 'health_code', $this->freshness);
+
+			if ($health === null) {
+				$unknown = true;
+			} elseif ($health >= 1.0) {
 				$bad++;
 			}
 		}
 
-		return $bad;
+		return $bad === 0.0 && ($unknown || $members === []) ? null : $bad;
 	}
 
 	/**
