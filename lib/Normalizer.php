@@ -136,6 +136,10 @@ final class Normalizer {
 		$type  = $sensor['ReadingType'] ?? null;
 		$units = $sensor['ReadingUnits'] ?? null;
 
+		if (($type === 'Rotational' && $units === '%') || ($type === 'Percent' && $units === 'RPM')) {
+			return 'unknown';
+		}
+
 		return match (true) {
 			$type === 'Percent' || $units === '%'      => 'percent',
 			$type === 'Rotational' || $units === 'RPM' => 'rpm',
