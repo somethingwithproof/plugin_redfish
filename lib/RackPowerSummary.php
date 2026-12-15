@@ -27,7 +27,8 @@ namespace Somethingwithproof\Redfish;
  * coverage falls below the rack's configured min_coverage_pct floor,
  * power_watts, utilization_pct, and headroom_watts read as null (U). At or
  * above the floor, the sum of reporting members is returned and coverage_pct
- * indicates any missing members.
+ * indicates any missing members. Headroom requires complete coverage so
+ * missing power readings cannot appear as spare capacity.
  */
 final readonly class RackPowerSummary {
 	/**
@@ -96,7 +97,7 @@ final readonly class RackPowerSummary {
 		$powerWatts  = $meetsFloor ? round($sumWatts, 2) : null;
 		$budget      = $rack->powerBudgetWatts;
 		$utilization = ($powerWatts !== null && $budget !== null && $budget > 0.0) ? round(($powerWatts / $budget) * 100.0, 2) : null;
-		$headroom    = ($powerWatts !== null && $budget !== null && $budget > 0.0) ? round($budget - $powerWatts, 2) : null;
+		$headroom    = ($reporting === $total && $powerWatts !== null && $budget !== null && $budget > 0.0) ? round($budget - $powerWatts, 2) : null;
 
 		return new self(
 			rack: $rack,
