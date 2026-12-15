@@ -47,7 +47,7 @@ it('validates Rack::fromRow bounds and optional power budget', function () {
 		->and(Rack::fromRow(['id' => '1', 'name' => 'no-budget', 'power_budget_watts' => null])?->powerBudgetWatts)->toBeNull();
 });
 
-it('aggregates fresh member watts, budget utilization, and headroom for Thold', function () {
+it('reports partial watts and utilization at the coverage floor without claiming headroom', function () {
 	$now       = 1_800_000_000;
 	$freshness = new FreshnessEvaluator(new FixedClock($now), 300, 2, 4);
 	$rack      = new Rack(1, 1, 'Rack-A1', 2000.0, 75.0);
@@ -64,8 +64,33 @@ it('aggregates fresh member watts, budget utilization, and headroom for Thold', 
 		->and($summary->coveragePct)->toBe(75.0)
 		->and($summary->powerWatts)->toBe(1600.0)
 		->and($summary->utilizationPct)->toBe(80.0)
-		->and($summary->headroomWatts)->toBe(400.0)
-		->and($summary->formatThold())->toBe('power_watts:1600 power_budget_watts:2000 utilization_pct:80 headroom_watts:400 members_total:4 members_reporting:3 coverage_pct:75');
+		->and($summary->headroomWatts)->toBeNull()
+		->and($summary->toArray()['headroom_watts'])->toBeNull()
+		->and($summary->formatThold())->toBe('power_watts:1600 power_budget_watts:2000 utilization_pct:80 headroom_watts:U members_total:4 members_reporting:3 coverage_pct:75');
+});
+
+it('withholds headroom above the floor until the stale member reports again', function () {
+	$now       = 1_800_000_000;
+	$freshness = new FreshnessEvaluator(new FixedClock($now), 300, 2, 4);
+	$rack      = new Rack(1, 1, 'Rack-A1', 1000.0, 60.0);
+	$members   = [
+		redfish_rack_node_cache(1, 400.0, $now),
+		redfish_rack_node_cache(2, 450.0, $now),
+		redfish_rack_node_cache(3, 200.0, $now - 1201),
+	];
+
+	$partial = RackPowerSummary::compute($rack, $members, $freshness);
+
+	expect($partial->powerWatts)->toBe(850.0)
+		->and($partial->coveragePct)->toBe(66.67)
+		->and($partial->formatThold())->toContain('headroom_watts:U');
+
+	$members[2] = redfish_rack_node_cache(3, 200.0, $now);
+	$complete   = RackPowerSummary::compute($rack, $members, $freshness);
+
+	expect($complete->powerWatts)->toBe(1050.0)
+		->and($complete->toArray()['headroom_watts'])->toBe(-50.0)
+		->and($complete->formatThold())->toContain('headroom_watts:-50');
 });
 
 it('returns U for power_watts and headroom when coverage drops below the configured floor or readings are stale', function () {
