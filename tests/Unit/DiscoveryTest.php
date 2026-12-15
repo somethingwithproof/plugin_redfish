@@ -138,6 +138,22 @@ it('keeps an unconfirmed intake out of inlet and reads fan units by the Lenovo r
 		->and(redfish_value($obs, '1/fan/Fan_2A_Tach', 'fan_speed'))->toBe([null, '', 'redfish.sensor', 'fan.family_deviation']);
 });
 
+it('keeps fan health but reports unknown speed when the sensor type and units disagree', function (string $type, string $units) {
+	[, $obs] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) use ($type, $units) {
+		$chassis = '/redfish/v1/Chassis/System.Embedded.1';
+		$sensor  = $chassis . '/Sensors/SystemBoardFan1A';
+		$fan     = $chassis . '/ThermalSubsystem/Fans/Fan.Embedded.1A';
+		$fake->resources[$sensor]['ReadingType'] = $type;
+		$fake->resources[$sensor]['ReadingUnits'] = $units;
+		$fake->resources[$fan]['SpeedPercent']['Reading'] = 8040;
+	});
+
+	$key = 'System.Embedded.1/fan/Fan.Embedded.1A';
+	expect(redfish_value($obs, $key, 'fan_speed'))->toBe([null, '', 'redfish.sensor', 'fan.sensor_unknown'])
+		->and(redfish_value($obs, $key, 'health_code')[0])->toBe(0.0)
+		->and(redfish_value($obs, "$key:secondary", 'fan_speed')[0])->toBe(7920.0);
+})->with([['Rotational', '%'], ['Percent', 'RPM']]);
+
 it('ends discovery on a throttled BMC instead of mistaking it for one without resources', function () {
 	try {
 		redfish_observe('dell-subsystem', function (FixtureTransport $fake) {
