@@ -68,6 +68,12 @@ final class IpmiNormalizer {
 	 * Parse "ipmitool dcmi power reading" instantaneous power in Watts.
 	 */
 	public static function parseDcmiPower(string $output): ?float {
+		// ipmitool can exit successfully and print watts even when DCMI
+		// reports no measurement. If a state is present it must be active.
+		if (preg_match('/^\h*Power reading state is\h*:(?!\h*activated\h*\r?$)/mi', $output) !== 0) {
+			return null;
+		}
+
 		if (preg_match('/^\s*Instantaneous power reading:\s*([0-9]+(?:\.[0-9]+)?)\s*Watts?\b/mi', $output, $match) === 1) {
 			$value = (float) $match[1];
 
