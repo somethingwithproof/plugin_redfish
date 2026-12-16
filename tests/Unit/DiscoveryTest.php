@@ -164,21 +164,36 @@ it('keeps an unconfirmed intake out of inlet and reads fan units by the Lenovo r
 		->and(redfish_value($obs, '1/fan/Fan_2A_Tach', 'fan_speed'))->toBe([null, '', 'redfish.sensor', 'fan.family_deviation']);
 });
 
-it('keeps fan health but reports unknown speed when the sensor type and units disagree', function (string $type, string $units) {
-	[, $obs] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) use ($type, $units) {
+it('keeps fan health but reports unknown speed when the sensor type and units disagree', function (string $type, string $units, array $speed) {
+	[, $obs] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) use ($type, $units, $speed) {
 		$chassis = '/redfish/v1/Chassis/System.Embedded.1';
 		$sensor  = $chassis . '/Sensors/SystemBoardFan1A';
 		$fan     = $chassis . '/ThermalSubsystem/Fans/Fan.Embedded.1A';
 		$fake->resources[$sensor]['ReadingType'] = $type;
 		$fake->resources[$sensor]['ReadingUnits'] = $units;
-		$fake->resources[$fan]['SpeedPercent']['Reading'] = 8040;
+		$fake->resources[$fan]['SpeedPercent'] = ['DataSourceUri' => $sensor] + $speed;
 	});
 
 	$key = 'System.Embedded.1/fan/Fan.Embedded.1A';
 	expect(redfish_value($obs, $key, 'fan_speed'))->toBe([null, '', 'redfish.sensor', 'fan.sensor_unknown'])
 		->and(redfish_value($obs, $key, 'health_code')[0])->toBe(0.0)
 		->and(redfish_value($obs, "$key:secondary", 'fan_speed')[0])->toBe(7920.0);
-})->with([['Rotational', '%'], ['Percent', 'RPM']]);
+})->with([
+	['Rotational', '%', ['Reading' => 8040, 'SpeedRPM' => 8040]],
+	['Percent', 'RPM', ['Reading' => 8040, 'SpeedRPM' => 8040]],
+	['Rotational', 'Hz', ['Reading' => 36]],
+	['Percent', 'Cel', ['Reading' => 36]],
+	['Temperature', '%', ['Reading' => 36]],
+	['Power', 'RPM', ['Reading' => 36]],
+]);
+
+it('accepts a fan unit from either sensor field when the other is missing', function () {
+	expect(Normalizer::sensorUnit(['ReadingType' => 'Rotational']))->toBe('rpm')
+		->and(Normalizer::sensorUnit(['ReadingType' => 'Percent', 'ReadingUnits' => null]))->toBe('percent')
+		->and(Normalizer::sensorUnit(['ReadingUnits' => 'RPM']))->toBe('rpm')
+		->and(Normalizer::sensorUnit(['ReadingUnits' => '%', 'ReadingType' => null]))->toBe('percent')
+		->and(Normalizer::sensorUnit([]))->toBe('unknown');
+});
 
 it('ends discovery on a throttled BMC instead of mistaking it for one without resources', function () {
 	try {
