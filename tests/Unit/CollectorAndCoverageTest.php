@@ -627,6 +627,29 @@ it('exercises Cli error branches, apply confirmation success, and CascProvider a
 		->and($reg['apply']($parsed, $hash, ['user_id' => 1])['ok'])->toBeTrue();
 });
 
+it('retries a migration when its version could not be saved', function () {
+	$GLOBALS['__redfish_db_rows'] = [
+		'SELECT value FROM settings WHERE name = ?' => [['1']],
+		'FROM information_schema.STATISTICS'       => [[1]],
+		'FROM information_schema.COLUMNS'          => [[1]],
+	];
+	$GLOBALS['__redfish_db_fail'] = ['REPLACE INTO settings'];
+	$schema = new Schema(false);
+
+	try {
+		expect($schema->migrate(2))->toBeFalse()
+			->and(array_column($GLOBALS['__redfish_log'], 'message'))->toContain('ERROR: Could not record schema version 2')
+			->and(array_column($GLOBALS['__redfish_log'], 'message'))->not->toContain('NOTE: Schema migrated to version 2');
+	} finally {
+		$GLOBALS['__redfish_db_fail'] = [];
+	}
+
+	$GLOBALS['__redfish_db_exec'] = [];
+	expect($schema->migrate(2))->toBeTrue()
+		->and(array_column($GLOBALS['__redfish_db_exec'], 'params'))->toContain(['redfish_schema_version', '2'])
+		->and(array_column($GLOBALS['__redfish_log'], 'message'))->toContain('NOTE: Schema migrated to version 2');
+});
+
 it('exercises Schema full migration v0 through v3 including v2 host_owner deduplication and v3 rack tables', function () {
 	if (!function_exists('api_plugin_db_table_create')) {
 		function api_plugin_db_table_create($plugin, $table, $data) {
