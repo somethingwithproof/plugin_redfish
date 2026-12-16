@@ -37,6 +37,12 @@ On the BMC's page, choose **Create Device** to make a separate Cacti device, or 
 
 After provisioning, use Cacti's graph creation flow to add the Redfish summary and member graphs. A BMC member that becomes absent or disappears reads as unknown (`U`); the plugin keeps its graph and RRD history. After a firmware update or component replacement, run **Add Graphs** again to reindex current members. Remove obsolete graphs manually only after their history is no longer needed.
 
+### Reindex graphs for array-based readings
+
+If a BMC reports a source such as `Thermal#/Temperatures/0`, an older graph indexed as `1/temperature/Thermal` may contain readings from different sensors. After the next complete collection, run **Add Graphs** again and create new graphs for the individual sensors. Keep the old graph and RRD for reference. Its history cannot be assigned reliably to one sensor. Check any thresholds that still target the old data source.
+
+Individual sensor paths keep their indexes. Array entries get separate indexes from a nonnumeric member ID or a name. The plugin skips entries with missing or duplicate identifiers and withholds array-based indexes when the list exceeds 128 members. This behavior has been tested with synthetic payloads.
+
 ## Configure alerts
 
 Redfish summary and per-member values are ordinary Cacti data sources. Create Thold thresholds for the values that matter to the site and use Maint schedules to suppress notifications during planned work. Choose a threshold duration of at least one collector interval so a repeated poll of the same cached reading does not appear to be a new observation. Keep the `age` threshold enabled if you need to detect a BMC that has stopped answering. Verify a threshold's firing and recovery behavior with your own Thold and Maint versions before relying on it operationally.

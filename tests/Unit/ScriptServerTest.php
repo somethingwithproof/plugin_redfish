@@ -22,7 +22,9 @@ use Somethingwithproof\Redfish\FreshnessEvaluator;
 use Somethingwithproof\Redfish\IndexKey;
 use Somethingwithproof\Redfish\MemberQuery;
 use Somethingwithproof\Redfish\NodeCacheRepository;
+use Somethingwithproof\Redfish\Normalizer;
 use Somethingwithproof\Redfish\SummaryScript;
+use Somethingwithproof\Redfish\Target;
 
 const REDFISH_NOW = 1_800_000_000;
 
@@ -100,6 +102,101 @@ it('keeps safe member keys as indexes and makes any other key safe and distinct'
 		->and(IndexKey::plausible(IndexKey::of('1/psu/a!b|c')))->toBeTrue()
 		->and(IndexKey::plausible('1/fan/Fan1; DROP'))->toBeFalse()
 		->and(IndexKey::plausible(''))->toBeFalse();
+});
+
+it('keeps each temperature graph on its sensor when array source pointers move', function () {
+	$chassis = '/redfish/v1/Chassis/1';
+	$target  = new Target(Target::THERMAL_METRICS, $chassis . '/ThermalSubsystem/ThermalMetrics', 'ThermalMetrics', 'ThermalMetrics', '1', uses: ['temperatures']);
+	$sensors = [['CPU1', 66], ['CPU2', null], ['Board', 44], ['Board', 49], [null, 18]];
+	$before  = null;
+
+	foreach ([false, true] as $reverse) {
+		$entries = [];
+
+		foreach ($reverse ? array_reverse($sensors) : $sensors as $i => [$name, $value]) {
+			$entries[] = ['DataSourceUri' => "$chassis/Thermal#/Temperatures/$i", 'DeviceName' => $name, 'Reading' => $value];
+		}
+
+		// A real sensor has the same Id as one excerpt's display name.
+		$direct = ['DataSourceUri' => "$chassis/Sensors/CPU1", 'Reading' => 41];
+		$obs    = Normalizer::normalize($target, ['TemperatureReadingsCelsius' => $reverse ? [$direct, ...$entries] : [...$entries, $direct]], 'other');
+		$cache  = [];
+		$keys   = [];
+
+		foreach ($obs->members as $member) {
+			if ($member->kind !== 'temperature') {
+				continue;
+			}
+
+			$reading = $obs->find($member->key, 'temperature_celsius');
+			$cache[] = [$member->key, 'temperature', 'present', ['temperature_celsius' => [$reading->value, $reading->unit, 30]]];
+
+			if ($member->key !== '1/temperature/CPU1') {
+				$keys[$member->name] = IndexKey::of($member->key);
+			}
+		}
+
+		redfish_cache($cache);
+		$query = redfish_query();
+		ksort($keys);
+
+		expect($query->answer(10, 'temperature', 'num_indexes'))->toBe('3')
+			->and(array_keys($keys))->toBe(['CPU1', 'CPU2'])
+			->and($query->answer(10, 'temperature', 'get', 'temperature', '1/temperature/CPU1'))->toBe('41')
+			->and($query->answer(10, 'temperature', 'get', 'temperature', $keys['CPU1']))->toBe('66')
+			->and($query->answer(10, 'temperature', 'get', 'temperature', $keys['CPU2']))->toBe('U');
+
+		if ($before !== null) {
+			expect($keys)->toBe($before);
+		}
+
+		$before = $keys;
+	}
+});
+
+it('skips ambiguous legacy array pointers and preserves stable member and sensor IDs', function (bool $reverse) {
+	$path   = '/redfish/v1/Chassis/1/Thermal';
+	$target = new Target(Target::LEGACY_THERMAL, $path, 'Thermal', 'Thermal', '1', uses: ['fans']);
+	$fans   = [['FanA', 'System', 6000], [null, 'System', 1000], [null, 'System', 7000], [null, null, 2500]];
+	$rows   = [];
+
+	foreach ($reverse ? array_reverse($fans) : $fans as $i => [$id, $name, $rpm]) {
+		$rows[] = ['DataSourceUri' => "$path#/Fans/$i", 'MemberId' => $id ?? (string) $i, 'Name' => $name, 'Reading' => $rpm, 'ReadingUnits' => 'RPM'];
+	}
+
+	$rows[] = ['DataSourceUri' => '/redfish/v1/Chassis/1/Sensors/FanA#/Reading', 'Reading' => 5100, 'ReadingUnits' => 'RPM'];
+	$obs    = Normalizer::normalize($target, ['Fans' => $rows], 'other');
+
+	expect($obs->members)->toHaveCount(2)
+		->and($obs->members)->not->toHaveKey('1/fan/Thermal')
+		->and($obs->find('1/fan/FanA', 'fan_speed')?->value)->toBe(5100.0);
+
+	$other = array_diff(array_keys($obs->members), ['1/fan/FanA']);
+	expect($obs->find(reset($other), 'fan_speed')?->value)->toBe(6000.0);
+})->with([false, true]);
+
+it('withholds array pointers when a duplicate may lie outside the member limit', function () {
+	$path   = '/redfish/v1/Chassis/1/Power';
+	$target = new Target(Target::LEGACY_POWER, $path, 'Power', 'Power', '1', uses: ['psus']);
+	$psus   = array_fill(0, Normalizer::MAX_MEMBERS, []);
+	$psus[0] = ['DataSourceUri' => "$path#/PowerSupplies/0", 'Name' => 'PSU', 'PowerInputWatts' => 140];
+	$psus[1] = ['DataSourceUri' => '/redfish/v1/Chassis/1/Sensors/PSU', 'PowerInputWatts' => 110];
+	$psus[]  = ['DataSourceUri' => "$path#/PowerSupplies/" . count($psus), 'Name' => 'PSU', 'PowerInputWatts' => 0];
+	$obs = Normalizer::normalize($target, ['PowerSupplies' => $psus], 'other');
+
+	expect(array_keys($obs->members))->toBe(['1/psu/PSU'])
+		->and($obs->find('1/psu/PSU', 'psu_input_watts')?->value)->toBe(110.0);
+});
+
+it('uses stable member identifiers for array pointers and retains individual sensor paths', function () {
+	$uri = '/redfish/v1/Chassis/1/Thermal#/Fans/0';
+
+	expect(Normalizer::legacyId(['DataSourceUri' => $uri, 'MemberId' => 'FanA', 'Name' => 'Left']))->toBe('FanA')
+		->and(Normalizer::legacyId(['DataSourceUri' => $uri, 'MemberId' => '0', 'Name' => 'Left']))->toBe('Left')
+		->and(Normalizer::legacyId(['DataSourceUri' => $uri, 'MemberId' => '0']))->toBe('')
+		->and(Normalizer::legacyId(['DataSourceUri' => '/redfish/v1/Chassis/1/Power#%2FPowerSupplies%2F10%2FPowerInputWatts', 'Name' => 'PSU1']))->toBe('PSU1')
+		->and(Normalizer::legacyId(['DataSourceUri' => '/redfish/v1/Chassis/1/Sensors/7', 'Name' => 'Left']))->toBe('7')
+		->and(Normalizer::legacyId(['DataSourceUri' => '/redfish/v1/Chassis/1/Sensors/R1#/Reading', 'Name' => 'Left']))->toBe('R1');
 });
 
 it('indexes every fan by its stable key, whatever the order discovery found them in', function (int $count) {
