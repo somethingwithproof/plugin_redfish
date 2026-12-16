@@ -250,7 +250,7 @@ The collector runs outside Cacti's per-device polling threads. It reads BMCs on 
 | Per-index data queries | "Redfish Fans", "Redfish Temperatures", "Redfish Power Supplies" script server data queries | Indexes are the device's fans, temperature sensors, and power supplies (milestone 3 divergence, below) |
 | Per-index data sources and graphs | Data templates per kind: fan speed in percent, fan speed in RPM, temperature, power supply | Created through Cacti's data query and graph APIs |
 | Summary data sources | "Redfish Node Summary" data template, script server input | Polled; reaches Thold through `poller_output`; one data source per summary graph (below) |
-| Rack objects (phase 3) | Plugin rack table; a template-marked device per rack for totals | Decision #15 settles the rack model |
+| Rack objects (phase 3) | Plugin rack table; a template-marked device per rack for totals | [ADR 0016](decisions/0016-site-scoped-rack-registry.md) defines membership. Pilot feedback is pending. |
 
 Templates ship as Cacti template XML in the plugin and are imported with `import_xml_data()` at install and upgrade, matched by hash so re-imports update. Per-index graphs follow the pattern used by plugin_cloudflare, where one data query supplies the indexes (its tunnels) and one device carries many indexed graphs ([plugin_cloudflare tree](https://github.com/somethingwithproof/plugin_cloudflare/tree/a26f78dc48473ff97f518fab3e7a37cf00538c43), `templates/resource/cloudflare_tunnels.xml`). Milestone 1 builds a spike for variable index counts ([#29](https://github.com/somethingwithproof/plugin_redfish/issues/29)).
 
@@ -344,7 +344,7 @@ Maint suppresses notifications for the device; collection continues during maint
 
 ## Racks (phase 3)
 
-Rack-level totals need a rack to exist in Cacti. Core has no rack object. Its `host.location` field is a 40-character free-text field whose help text names rack location as an example, and sites are a different granularity (address, coordinates, timezone). Decision #15 chooses between using `location` text, using sites or tree branches, and a plugin-owned rack table seeded from `location`.
+Rack-level totals need a rack to exist in Cacti. Core has no rack object. Its `host.location` field is a 40-character free-text field whose help text names rack location as an example, and sites are a different granularity (address, coordinates, timezone). The plugin owns rack membership and groups names by site. A repository method previews groups by location. The administrator review screen is pending ([ADR 0016](decisions/0016-site-scoped-rack-registry.md)).
 
 A rack total is computed by the plugin and published through a script server data source so Thold can alert on it ([#16](https://github.com/somethingwithproof/plugin_redfish/issues/16)). Its meaning must be explicit:
 
@@ -488,7 +488,7 @@ Phase 2 needs a security review covering command construction, environment handl
 | Repository and name | Slug `redfish`, namespace `Somethingwithproof\Redfish` used provisionally ([ADR 0014](decisions/0014-plugin-name-namespace-and-provisional-harness.md)); still open | Before any code is published | Cacti maintainers |
 | Test harness | Pest from Cacti core's locked harness, used provisionally ([ADR 0014](decisions/0014-plugin-name-namespace-and-provisional-harness.md)); still open | Milestone 2 | Cacti maintainers |
 | IPMI client | `ipmitool`; FreeIPMI; a native implementation; ship no IPMI | Milestone 5 | Research and security review |
-| Rack model | Plugin rack table seeded from `location` (proposed); `location` text only; sites; tree branches | Milestone 6 | Plugin maintainer and pilots |
+| Rack model | Accepted locally in [ADR 0016](decisions/0016-site-scoped-rack-registry.md). Pilot feedback on naming is pending in #15. | Milestone 6 | Plugin maintainer and pilots |
 | Rack totals | Plugin data source with coverage (proposed); aggregate graphs only | Milestone 6 | Research #21 |
 | Remote collector credentials | Replicate encrypted secrets; collector-local secrets; extend plugin_credentials | Milestone 7 | Cacti maintainers |
 | Remote collector connection | Milestone 2 collects only for BMCs on the main poller. A remote collector needs an explicit choice of whether it reads BMC records and writes readings through the main database connection or its local one, and where its key file lives; until then remote pollers are not collected (phase 4) | Milestone 7 | Owner |
