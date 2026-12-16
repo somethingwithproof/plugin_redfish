@@ -133,17 +133,19 @@ final class Normalizer {
 	 * @param array<string, mixed> $sensor
 	 */
 	public static function sensorUnit(array $sensor): string {
-		$type  = $sensor['ReadingType'] ?? null;
 		$units = $sensor['ReadingUnits'] ?? null;
 
-		if (($type === 'Rotational' && $units === '%') || ($type === 'Percent' && $units === 'RPM')) {
-			return 'unknown';
-		}
-
-		return match (true) {
-			$type === 'Percent' || $units === '%'      => 'percent',
-			$type === 'Rotational' || $units === 'RPM' => 'rpm',
-			default                                    => 'unknown',
+		// Either field can stand alone. If both are supplied they must
+		// agree: a rotational reading in Hz, for example, is not RPM.
+		return match ($sensor['ReadingType'] ?? null) {
+			'Percent'    => in_array($units, [null, '', '%'], true) ? 'percent' : 'unknown',
+			'Rotational' => in_array($units, [null, '', 'RPM'], true) ? 'rpm' : 'unknown',
+			null, ''     => match ($units) {
+				'%'     => 'percent',
+				'RPM'   => 'rpm',
+				default => 'unknown',
+			},
+			default => 'unknown',
 		};
 	}
 
