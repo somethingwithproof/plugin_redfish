@@ -315,13 +315,18 @@ final class Collector {
 				$plan = $newPlan = $discoverer->discover($root);
 			}
 
-			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan);
+			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 
 			// A target that vanished or changed type: rediscover at once,
 			// once per run, and read again.
 			if ($rediscover && $newPlan === null && $stop === null) {
+				// Discovery can time out on a replacement's Metrics link.
+				// Save the independent node readings before probing it.
+				$obs->merge(Normalizer::node($obs, $plan->primaryChassis));
 				$plan = $newPlan = $discoverer->discover($root);
-				[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan);
+				[$retry, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
+				$retry->retainPsuInvalidations($obs, $complete);
+				$obs = $retry;
 			}
 
 			$markStale = $rediscover;
@@ -417,15 +422,61 @@ final class Collector {
 	/**
 	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError} readings, rediscover, complete, stopping error
 	 */
-	private function readTargets(RedfishClient $client, DiscoveryPlan $plan): array {
+	private function readTargets(RedfishClient $client, DiscoveryPlan $plan, Endpoint $endpoint, ?DiscoveryPlan $cachedPlan): array {
 		$obs        = new Observation();
 		$rediscover = false;
 		$complete   = true;
+		$psuMetrics = [];
+		$psuCounts  = $plan->psuKeyCounts();
 
 		foreach ($plan->targets as $target) {
+			if ($target->kind === Target::PSU) {
+				$key = Member::key($target->chassis, 'psu', $target->member);
+
+				if ($key === null || ($psuCounts[$key] ?? 0) !== 1) {
+					continue;
+				}
+			}
+
+			$pending = false;
+			// Discovery lists each supply before its metrics. A cached path
+			// may still answer after that supply was removed or replaced.
+			if ($target->kind === Target::PSU_METRICS) {
+				$key  = Member::key($target->chassis, 'psu', $target->member);
+				$link = $psuMetrics[$target->chassis][$target->member] ?? null;
+
+				if ($link === null || $key === null) {
+					continue;
+				}
+
+				if ($link !== $target->path) {
+					Normalizer::clearPsuWatts($obs, $key);
+					$rediscover = true;
+					$complete   = false;
+
+					continue;
+				}
+
+				$pending = $target->supplies('psu_watts');
+
+				if ($pending && $plan !== $cachedPlan) {
+					// Discovery already tried this endpoint. Only a confirmed
+					// match lets the previous sample keep its original age.
+					if (!$cachedPlan?->hasPsuMetrics($target)) {
+						Normalizer::clearPsuWatts($obs, $key);
+					}
+
+					continue;
+				}
+			}
+
 			try {
 				$resource = $client->get($target->path);
 			} catch (ClientError $e) {
+				if ($pending && $e->class === FailureClass::NotFound) {
+					continue;
+				}
+
 				$complete = false;
 
 				if (in_array($e->class, self::STOP, true)) {
@@ -443,6 +494,22 @@ final class Collector {
 				$rediscover = true;
 
 				continue;
+			}
+
+			if ($target->kind === Target::PSU && !Normalizer::status($resource['Status'] ?? null)['absent']) {
+				$link = Link::path(Link::of($resource, 'Metrics'), $endpoint);
+				$psuMetrics[$target->chassis][$target->member] = $link;
+
+				// Normalize an unusable link like a missing one on cached plans.
+				if ($link === null) {
+					unset($resource['Metrics']);
+				}
+
+				// A formerly empty slot now advertises its own measurements.
+				if ($link !== null && $target->supplies('psu_watts')) {
+					$rediscover = true;
+					$complete   = false;
+				}
 			}
 
 			$obs->merge(Normalizer::normalize($target, $resource, $plan->family));

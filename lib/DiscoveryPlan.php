@@ -67,6 +67,34 @@ final readonly class DiscoveryPlan {
 		};
 	}
 
+	/** @return array<string, int> Supplies sharing the same stored key cannot be attributed safely. */
+	public function psuKeyCounts(): array {
+		$counts = [];
+
+		foreach ($this->targets as $target) {
+			if ($target->kind === Target::PSU) {
+				$key = Member::key($target->chassis, 'psu', $target->member);
+				if ($key !== null) {
+					$counts[$key] = ($counts[$key] ?? 0) + 1;
+				}
+			}
+		}
+
+		return $counts;
+	}
+
+	/** A reused slot alone cannot establish continuity across failed metrics probes. */
+	public function hasPsuMetrics(Target $probe): bool {
+		foreach ($this->targets as $target) {
+			if ($target->kind === Target::PSU_METRICS && $target->chassis === $probe->chassis
+				&& $target->member === $probe->member && $target->path === $probe->path) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/**
 	 * Plan json.
 	 *

@@ -82,7 +82,8 @@ function redfish_test_key_file(): string {
 	return $path;
 }
 
-it('collects end-to-end with Collector using FixtureTransport, handling session login, discovery, stale session sweep, backoff, and IPMI fallback', function () {
+/** @return array{Collector, FixtureTransport, string, FixedClock} */
+function redfish_fixture_collector(): array {
 	$keyFile  = redfish_test_key_file();
 	$key      = VaultKey::fromFile($keyFile);
 	$entry    = (new Vault($key))->encrypt(new Secret('ro-pass-123'), 1, CredentialRepository::PASSWORD);
@@ -138,6 +139,12 @@ it('collects end-to-end with Collector using FixtureTransport, handling session 
 		$ipmi
 	);
 
+	return [$collector, $transport, $keyFile, $clock];
+}
+
+it('collects end-to-end with Collector using FixtureTransport, handling session login, discovery, stale session sweep, backoff, and IPMI fallback', function () {
+	[$collector, $transport, $keyFile] = redfish_fixture_collector();
+
 	expect(Collector::dueAfter(300))->toBe(270)
 		->and(Collector::backoff(300, 1, 0))->toBe(300)
 		->and(Collector::backoff(300, 2, 0))->toBe(600)
@@ -177,6 +184,217 @@ it('collects end-to-end with Collector using FixtureTransport, handling session 
 
 	@unlink($keyFile);
 });
+
+/** Cache the plan and return only the member and reading writes from this poll. */
+function redfish_poll_fixture(Collector $collector, FixedClock $clock): array {
+	$GLOBALS['__redfish_db_exec'] = [];
+	expect($collector->run(1, 240, true)['collected'])->toBe(1);
+	$rows = [];
+
+	foreach ($GLOBALS['__redfish_db_exec'] as ['sql' => $sql, 'params' => $params]) {
+		if (str_starts_with($sql, 'REPLACE INTO plugin_redfish_discovery')) {
+			$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?'] = [[
+				'fingerprint' => $params[1], 'family' => $params[5], 'plan' => $params[11], 'discovered_at' => $params[14],
+			]];
+		} elseif (str_starts_with($sql, 'UPDATE plugin_redfish_discovery SET stale')) {
+			$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?'][0]['stale'] = 'on';
+		} elseif (str_starts_with($sql, 'INSERT INTO plugin_redfish_member')) {
+			$rows[$params[1]]['presence'] = $params[6];
+		} elseif (str_starts_with($sql, 'REPLACE INTO plugin_redfish_reading')) {
+			$rows[$params[1]][$params[2]] = $params[3];
+		}
+	}
+
+	$clock->advance(300);
+
+	return $rows;
+}
+
+it('never attributes power readings from a removed supply to its replacement', function (bool $keepMetrics) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$path = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.1';
+	$slot = 'System.Embedded.1/psu/PSU.Slot.1';
+
+	// Omitting a write leaves the previous value in the cache.
+	$watts = [];
+	$read = function () use ($collector, $clock, $slot, &$watts) {
+		$watts = redfish_poll_fixture($collector, $clock)[$slot] + $watts;
+
+		return [$watts['psu_input_watts'], $watts['psu_output_watts']];
+	};
+
+	try {
+		expect($read())->toBe([160.0, 145.0]);
+
+		if ($keepMetrics) {
+			// A temporary failure on the same supply leaves its last sample to age.
+			$transport->override[$path . '/Metrics'] = new HttpResponse(503, [], '{}');
+			expect($read())->toBe([160.0, 145.0]);
+			unset($transport->override[$path . '/Metrics']);
+
+			// A cached metrics target is no longer usable if the link is empty.
+			$transport->resources[$path]['Metrics'] = ['@odata.id' => ''];
+			expect($read())->toBe([null, null]);
+			$transport->resources[$path]['Metrics'] = ['@odata.id' => $path . '/Metrics'];
+			expect($read())->toBe([160.0, 145.0]);
+		}
+
+		$transport->resources[$path]['Status'] = ['State' => 'Absent'];
+		$transport->resources[$path . '/Metrics']['InputPowerWatts']['Reading'] = 0;
+		$transport->resources[$path . '/Metrics']['OutputPowerWatts']['Reading'] = 0;
+
+		if (!$keepMetrics) {
+			unset($transport->resources[$path]['Metrics']);
+			// Rebuild the plan during the absence and cache it for the replacement.
+			unset($GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?']);
+		}
+
+		$absent = $read();
+		$transport->resources[$path]['Status'] = ['State' => 'Enabled', 'Health' => 'OK'];
+		unset($transport->resources[$path]['Metrics']);
+
+		expect($read())->toBe([null, null])
+			->and($absent)->toBe([null, null]);
+
+		// A real zero from the new supply remains a valid measurement.
+		$transport->resources[$path]['Metrics'] = ['@odata.id' => $path . '/NewMetrics'];
+		$transport->resources[$path . '/NewMetrics'] = $transport->resources[$path . '/Metrics'];
+		$transport->resources[$path . '/NewMetrics']['OutputPowerWatts']['Reading'] = 222;
+		expect($read())->toBe([0.0, 222.0]);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['cached metrics endpoint' => true, 'metrics link removed at discovery' => false]);
+
+it('retains a confirmed PSU absence unless a successful retry replaces it', function (bool $recovers) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$path = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.';
+	$slot = 'System.Embedded.1/psu/PSU.Slot.1';
+
+	try {
+		$initial = redfish_poll_fixture($collector, $clock);
+		expect($initial[$slot]['psu_input_watts'])->toBe(160.0);
+		// The second slot forces rediscovery after the first reports absence.
+		$transport->sequence[$path . '2'] = [new HttpResponse(404, [], '{}')];
+		$absent = $transport->resources[$path . '1'];
+		$absent['Status'] = ['State' => 'Absent'];
+		$transport->sequence[$path . '1'] = [new HttpResponse(200, [], json_encode($absent, JSON_THROW_ON_ERROR))];
+
+		if (!$recovers) {
+			$transport->resources[$path . '1'] = $absent;
+			$transport->sequence[$path . '1'][] = null;
+			$transport->sequence[$path . '1'][] = new HttpResponse(503, [], '{}');
+		}
+
+		$rows = redfish_poll_fixture($collector, $clock);
+		expect($rows[$slot]['presence'])->toBe($recovers ? 'present' : 'absent')
+			->and($rows[$slot]['psu_input_watts'])->toBe($recovers ? 160.0 : null)
+			->and($rows[$slot]['psu_output_watts'])->toBe($recovers ? 145.0 : null)
+			->and($rows['node']['members_absent'])->toBe($initial['node']['members_absent'] + ($recovers ? 0 : 1));
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['failed retry' => false, 'successful retry' => true]);
+
+it('publishes node power and invalidates watts while the new PSU endpoint is unavailable', function (string $scenario) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$chassis = '/redfish/v1/Chassis/System.Embedded.1';
+	$path    = $chassis . '/PowerSubsystem/PowerSupplies/PSU.Slot.1';
+	$slot    = 'System.Embedded.1/psu/PSU.Slot.1';
+	$new     = $path . '/NewMetrics';
+
+	try {
+		if ($scenario === 'empty') {
+			unset($transport->resources[$path]['Metrics']);
+		}
+
+		expect(redfish_poll_fixture($collector, $clock)[$slot]['psu_input_watts'])->toBe($scenario === 'empty' ? null : 160.0);
+		$transport->resources[$chassis . '/EnvironmentMetrics']['PowerWatts']['Reading'] = 399;
+		$transport->resources[$path]['Metrics'] = ['@odata.id' => $new];
+
+		if ($scenario === 'timeout') {
+			$transport->override[$new] = new TransportError(FailureClass::Timeout, 'timed out');
+		}
+
+		$rows = redfish_poll_fixture($collector, $clock);
+		expect($rows['node']['power_watts'])->toBe(399.0)
+			->and($rows[$slot])->toHaveKeys(['psu_input_watts', 'psu_output_watts'])
+			->and($rows[$slot]['psu_input_watts'])->toBeNull()
+			->and($rows[$slot]['psu_output_watts'])->toBeNull();
+
+		unset($transport->override[$new]);
+		$transport->requests = [];
+		$transport->resources[$new] = $transport->resources[$path . '/Metrics'];
+		$transport->resources[$new]['OutputPowerWatts']['Reading'] = 86;
+		expect(redfish_poll_fixture($collector, $clock)[$slot]['psu_output_watts'])->toBe(86.0)
+			->and($transport->log())->not->toContain('GET ' . $path . '/Metrics');
+
+		if ($scenario !== 'timeout') {
+			// Retrying this endpoint must not require another full discovery.
+			expect(array_count_values($transport->log())['GET ' . $new])->toBe(1)
+				->and($transport->log())->not->toContain('GET /redfish/v1/Chassis');
+		}
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['replacement', 'empty', 'timeout']);
+
+it('lets cached PSU watts age only when the unreadable link matches a previous target', function (int $status, string $plan) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$path = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.1/Metrics';
+	$slot = 'System.Embedded.1/psu/PSU.Slot.1';
+
+	try {
+		expect(redfish_poll_fixture($collector, $clock)[$slot]['psu_output_watts'])->toBe(145.0);
+		if ($plan === 'refresh') {
+			$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?'][0]['stale'] = 'on';
+		} elseif ($plan === 'missing') {
+			unset($GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?']);
+		}
+
+		$transport->override[$path] = new HttpResponse($status, [], '{');
+		$writes = redfish_poll_fixture($collector, $clock)[$slot];
+		foreach (['psu_input_watts', 'psu_output_watts'] as $metric) {
+			// A null write invalidates a value. No write preserves its original timestamp.
+			expect(array_key_exists($metric, $writes))->toBe($plan === 'missing');
+			if ($plan === 'missing') {
+				expect($writes[$metric])->toBeNull();
+			}
+		}
+
+		unset($transport->override[$path]);
+		expect(redfish_poll_fixture($collector, $clock)[$slot]['psu_output_watts'])->toBe(145.0);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([
+	'cached 404' => [404, 'cached'], 'malformed 200' => [200, 'cached'],
+	'forced refresh' => [404, 'refresh'], 'no discovery evidence' => [404, 'missing'],
+]);
+
+it('omits ambiguous PSU keys regardless of discovery order', function (bool $reverse) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$path = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies';
+	$id = str_repeat('X', 60);
+	$transport->resources[$path . '/PSU.Slot.1']['Id'] = $id . '1';
+	$transport->resources[$path . '/PSU.Slot.2']['Id'] = $id . '2';
+
+	if ($reverse) {
+		$transport->resources[$path]['Members'] = array_reverse($transport->resources[$path]['Members']);
+	}
+
+	try {
+		$rows = redfish_poll_fixture($collector, $clock);
+		expect(isset($rows['System.Embedded.1/psu/' . $id]))->toBeFalse()
+			->and($rows['node']['power_watts'])->toBe(312.0);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([false, true]);
 
 it('exercises TemplateInstaller query file install, symlink refusal, modified-file refusal, and uninstall', function () {
 	$pluginRoot = dirname(__DIR__, 2);

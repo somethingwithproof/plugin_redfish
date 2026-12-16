@@ -42,6 +42,9 @@ final class FixtureTransport implements HttpTransport {
 	/** @var array<string, HttpResponse|TransportError> */
 	public array $override = [];
 
+	/** @var array<string, list<HttpResponse|null>> A null entry serves the ordinary fixture. */
+	public array $sequence = [];
+
 	/** @var array<string, string> open sessions: path => token */
 	public array $sessions = [];
 
@@ -53,6 +56,14 @@ final class FixtureTransport implements HttpTransport {
 	public function send(HttpRequest $request): HttpResponse {
 		$this->requests[] = $request;
 		$key = $request->method . ' ' . $request->path;
+
+		if (!empty($this->sequence[$request->path])) {
+			$response = array_shift($this->sequence[$request->path]);
+
+			if ($response !== null) {
+				return $response;
+			}
+		}
 
 		foreach ([$key, $request->path] as $k) {
 			if (isset($this->override[$k])) {
