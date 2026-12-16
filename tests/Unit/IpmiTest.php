@@ -143,6 +143,26 @@ TXT;
 		->and($obs->find(Member::NODE, 'health_code')?->value)->toBe(2.0);
 });
 
+it('honors the DCMI power reading state independently of SDR temperatures', function (int $watts, string $state, ?float $expected) {
+	$dcmi = "    Instantaneous power reading:              $watts Watts\r\n"
+		. "    Sampling period:                          00000001 Seconds.\r\n"
+		. "    Power reading state is:                   $state\r\n";
+	$obs = IpmiNormalizer::normalizeAll($dcmi, 'Inlet Temp | 04h | ok | 7.1 | 23 degrees C', '', '');
+	$obs->merge(\Somethingwithproof\Redfish\Normalizer::node($obs, IpmiNormalizer::CHASSIS_ID));
+
+	expect($obs->find('ipmi/chassis/ipmi', 'power_watts')?->value)->toBe($expected)
+		->and($obs->find(Member::NODE, 'power_watts')?->value)->toBe($expected)
+		->and($obs->find(Member::NODE, 'power_watts')?->source)->toBe(Reading::SOURCE_IPMI_DCMI)
+		->and($obs->find(Member::NODE, 'inlet_celsius')?->value)->toBe(23.0);
+})->with([
+	'inactive zero'    => [0, 'deactivated', null],
+	'inactive nonzero' => [318, 'deactivated', null],
+	'unknown state'    => [318, 'unknown', null],
+	'empty state'      => [318, '', null],
+	'measured zero'    => [0, 'activated', 0.0],
+	'active reading'   => [318, 'activated', 318.0],
+]);
+
 it('maps unparsable IPMI output to null (unknown) and warns when IPMI fallback is enabled', function () {
 	expect(IpmiNormalizer::parseDcmiPower('garbage output'))->toBeNull()
 		->and(IpmiNormalizer::parseChassisFault('unrelated text'))->toBeNull();
