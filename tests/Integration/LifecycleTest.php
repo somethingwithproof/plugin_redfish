@@ -257,6 +257,19 @@ it('stores the password only as ciphertext and audits every change', function ()
 		->and($r['audit'])->toBe(['credential:create', 'credential:secret', 'credential:update', 'bmc:create', 'bmc:update', 'bmc:delete', 'credential:delete']);
 });
 
+it('counts a moved BMC only at its destination and keeps the original rack member in coverage', function () {
+	lifecycle('install');
+	lifecycle('seed');
+
+	$r = lifecycle('rack_bmc_move')['result'];
+
+	expect($r['original'])->toBe('power_watts:310 power_budget_watts:1000 utilization_pct:31 headroom_watts:690 members_total:1 members_reporting:1 coverage_pct:100')
+		->and($r['moved'])->toBe('power_watts:U power_budget_watts:1000 utilization_pct:U headroom_watts:U members_total:1 members_reporting:0 coverage_pct:0')
+		->and($r['destination'])->toBe('power_watts:310 power_budget_watts:1000 utilization_pct:31 headroom_watts:U members_total:2 members_reporting:1 coverage_pct:50')
+		->and($r['replacement'])->toBe($r['destination'])
+		->and($r['deleted'])->toBe('power_watts:420 power_budget_watts:1000 utilization_pct:42 headroom_watts:U members_total:2 members_reporting:1 coverage_pct:50');
+});
+
 it('collects from the fake BMC, schedules, backs off, leaves an unnamed lost session alone, and deletes cleanly', function () {
 	lifecycle('install');
 

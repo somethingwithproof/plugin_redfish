@@ -34,17 +34,18 @@ final class NodeCacheRepository {
 	}
 
 	/**
-	 * For host.
+	 * Keep an explicit rack assignment until the controller is deleted.
 	 *
 	 * @param int $hostId
+	 * @param int $assignedBmcId Optional controller recorded at rack assignment.
 	 * @return NodeCache|null
 	 */
-	public function forHost(int $hostId): ?NodeCache {
+	public function forHost(int $hostId, int $assignedBmcId = 0): ?NodeCache {
 		if ($hostId <= 0) {
 			return null;
 		}
 
-		return $this->load('b.host_id = ?', $hostId);
+		return $this->load('b.host_id = ?', $hostId, $assignedBmcId);
 	}
 
 	/**
@@ -80,8 +81,9 @@ final class NodeCacheRepository {
 
 	/**
 	 * @param 'b.host_id = ?'|'b.id = ?' $where
+	 * @param int $assignedBmcId
 	 */
-	private function load(string $where, int $id): ?NodeCache {
+	private function load(string $where, int $id, int $assignedBmcId = 0): ?NodeCache {
 		// The three reads share one snapshot (InnoDB's default repeatable
 		// read), so a collection committing in between cannot pair new
 		// members with old readings. Inside a caller's transaction PDO
@@ -93,7 +95,7 @@ final class NodeCacheRepository {
 		}
 
 		try {
-			return $this->read($where, $id);
+			return $this->read($where, $id, $assignedBmcId);
 		} finally {
 			if ($snapshot) {
 				db_commit_transaction($this->connection);
@@ -106,10 +108,20 @@ final class NodeCacheRepository {
 	 *
 	 * @param string $where
 	 * @param int $id
+	 * @param int $assignedBmcId
 	 * @return NodeCache|null
 	 */
-	private function read(string $where, int $id): ?NodeCache {
-		$row = db_fetch_row_prepared("SELECT b.id, b.created_at, COALESCE(h.last_success, 0) AS last_success FROM plugin_redfish_bmc AS b LEFT JOIN plugin_redfish_health AS h ON h.bmc_id = b.id WHERE $where ORDER BY b.id LIMIT 1", [$id], true, $this->connection);
+	private function read(string $where, int $id, int $assignedBmcId): ?NodeCache {
+		$params = [$id];
+
+		if ($assignedBmcId > 0) {
+			// Resolve ownership and the deleted-controller fallback in the same snapshot.
+			$where   .= ' AND (b.id = ? OR NOT EXISTS (SELECT 1 FROM plugin_redfish_bmc WHERE id = ?))';
+			$params[] = $assignedBmcId;
+			$params[] = $assignedBmcId;
+		}
+
+		$row = db_fetch_row_prepared("SELECT b.id, b.created_at, COALESCE(h.last_success, 0) AS last_success FROM plugin_redfish_bmc AS b LEFT JOIN plugin_redfish_health AS h ON h.bmc_id = b.id WHERE $where ORDER BY b.id LIMIT 1", $params, true, $this->connection);
 
 		if (!is_array($row) || Row::int($row, 'id', 0, 1) === 0) {
 			return null;

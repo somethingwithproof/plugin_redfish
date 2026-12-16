@@ -54,11 +54,7 @@ final class RackSummaryScript {
 		$memberCaches = [];
 
 		foreach ($this->racks->members($rack->id) as $member) {
-			$cache = $member['bmc_id'] > 0
-				? ($this->caches->forBmc($member['bmc_id']) ?? $this->caches->forHost($member['host_id']))
-				: $this->caches->forHost($member['host_id']);
-
-			$memberCaches[] = $cache;
+			$memberCaches[] = $this->caches->forHost($member['host_id'], $member['bmc_id']);
 		}
 
 		return RackPowerSummary::compute($rack, $memberCaches, $this->freshness);
