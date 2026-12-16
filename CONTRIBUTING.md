@@ -56,6 +56,16 @@ Milestones match the plan. Each has an epic issue whose sub-issues are the miles
 - Keep pull requests to one issue where practical. Pull requests are squash-merged.
 - Code, when it exists, follows Cacti conventions: tabs, single quotes, short array syntax, prepared queries, the `redfish` text domain for strings, and PHPStan at `phpVersion` 8.2.
 
+## Check the installation archive
+
+Extract the archive into an empty directory outside the web root. From the directory containing `INFO` and `setup.php`, run this check with GNU gettext and Python 3.9 or later installed.
+
+```sh
+sh locales/build_gettext.sh --check
+```
+
+The check should end with `catalogs are complete and compiled`. It verifies the translation template, catalogs and translated guides without a checkout or the `tests/` directory. For installation under `plugins/redfish`, follow the [operator guide](docs/operator-guide.md).
+
 ## Conduct
 
 This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
