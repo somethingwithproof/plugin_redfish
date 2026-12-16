@@ -49,7 +49,7 @@ final class NodeCache {
 
 	/**
 	 * @param list<array{key: string, kind: string, name: string, chassis: string, presence: string, expected: bool}> $members
-	 * @param array<string, array<string, array{value: ?float, unit: string, observed_at: int}>>       $readings member key => metric => reading
+	 * @param array<string, array<string, array{value: ?float, unit: string, observed_at: int, rule?: string}>> $readings member key => metric => reading
 	 */
 	public function __construct(
 		public readonly int $bmcId,
@@ -152,7 +152,7 @@ final class NodeCache {
 	}
 
 	/**
-	 * @return array{value: ?float, unit: string, observed_at: int}|null
+	 * @return array{value: ?float, unit: string, observed_at: int, rule?: string}|null
 	 */
 	public function reading(string $member, string $metric): ?array {
 		return $this->readings[$member][$metric] ?? null;
@@ -178,6 +178,6 @@ final class NodeCache {
 	 * @param array{key: string, kind: string, name: string, chassis: string, presence: string, expected: bool} $member
 	 */
 	public static function secondRotor(array $member): bool {
-		return $member['kind'] === 'fan' && str_ends_with($member['key'], ':secondary');
+		return $member['kind'] === 'fan' && str_ends_with($member['key'], Member::ROTOR_KEY_SUFFIX);
 	}
 }

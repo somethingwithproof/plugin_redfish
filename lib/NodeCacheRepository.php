@@ -136,8 +136,15 @@ final class NodeCacheRepository {
 
 		$readings = [];
 
-		foreach (Row::rows(db_fetch_assoc_prepared('SELECT member_key, metric, value, unit, observed_at FROM plugin_redfish_reading WHERE bmc_id = ?', [$bmcId], true, $this->connection)) as $r) {
-			$readings[Row::string($r, 'member_key')][Row::string($r, 'metric')] = ['value' => Row::float($r, 'value'), 'unit' => Row::string($r, 'unit'), 'observed_at' => Row::int($r, 'observed_at', 0, 0)];
+		foreach (Row::rows(db_fetch_assoc_prepared('SELECT member_key, metric, value, unit, observed_at, rule FROM plugin_redfish_reading WHERE bmc_id = ?', [$bmcId], true, $this->connection)) as $r) {
+			$reading = ['value' => Row::float($r, 'value'), 'unit' => Row::string($r, 'unit'), 'observed_at' => Row::int($r, 'observed_at', 0, 0)];
+			$metric  = Row::string($r, 'metric');
+
+			if ($metric === 'health_code') {
+				$reading['rule'] = Row::string($r, 'rule');
+			}
+
+			$readings[Row::string($r, 'member_key')][$metric] = $reading;
 		}
 
 		return new NodeCache($bmcId, Row::int($row, 'created_at', 0, 0), Row::int($row, 'last_success', 0, 0), $members, $readings);
