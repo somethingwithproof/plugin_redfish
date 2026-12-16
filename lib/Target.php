@@ -87,7 +87,7 @@ final readonly class Target {
 	 * @param string       $type   resource type from @odata.type, such as "Fan"
 	 * @param string       $member member Id for fan, psu, and psu_metrics targets
 	 * @param string       $unit   fan unit from the referenced sensor: percent, rpm, unknown, or '' with no sensor
-	 * @param list<string> $uses   readings supplied: power, ambient, summary, temperatures, fans, psus
+	 * @param list<string> $uses   readings supplied: power, ambient, summary, temperatures, fans, psus, psu_watts
 	 */
 	public function __construct(
 		public string $kind,

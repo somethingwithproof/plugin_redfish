@@ -315,13 +315,13 @@ final class Collector {
 				$plan = $newPlan = $discoverer->discover($root);
 			}
 
-			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan);
+			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint);
 
 			// A target that vanished or changed type: rediscover at once,
 			// once per run, and read again.
 			if ($rediscover && $newPlan === null && $stop === null) {
 				$plan = $newPlan = $discoverer->discover($root);
-				[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan);
+				[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint);
 			}
 
 			$markStale = $rediscover;
@@ -417,12 +417,30 @@ final class Collector {
 	/**
 	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError} readings, rediscover, complete, stopping error
 	 */
-	private function readTargets(RedfishClient $client, DiscoveryPlan $plan): array {
+	private function readTargets(RedfishClient $client, DiscoveryPlan $plan, Endpoint $endpoint): array {
 		$obs        = new Observation();
 		$rediscover = false;
 		$complete   = true;
+		$psuMetrics = [];
 
 		foreach ($plan->targets as $target) {
+			// Discovery lists each supply before its metrics. A cached path
+			// may still answer after that supply was removed or replaced.
+			if ($target->kind === Target::PSU_METRICS) {
+				$link = $psuMetrics[$target->chassis][$target->member] ?? null;
+
+				if ($link === null) {
+					continue;
+				}
+
+				if ($link !== $target->path) {
+					$rediscover = true;
+					$complete   = false;
+
+					continue;
+				}
+			}
+
 			try {
 				$resource = $client->get($target->path);
 			} catch (ClientError $e) {
@@ -443,6 +461,22 @@ final class Collector {
 				$rediscover = true;
 
 				continue;
+			}
+
+			if ($target->kind === Target::PSU && !Normalizer::status($resource['Status'] ?? null)['absent']) {
+				$link = Link::path(Link::of($resource, 'Metrics'), $endpoint);
+				$psuMetrics[$target->chassis][$target->member] = $link;
+
+				// Normalize an unusable link like a missing one on cached plans.
+				if ($link === null) {
+					unset($resource['Metrics']);
+				}
+
+				// A formerly empty slot now advertises its own measurements.
+				if ($link !== null && $target->supplies('psu_watts')) {
+					$rediscover = true;
+					$complete   = false;
+				}
 			}
 
 			$obs->merge(Normalizer::normalize($target, $resource, $plan->family));

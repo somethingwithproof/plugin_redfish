@@ -226,9 +226,14 @@ final class Discoverer {
 					continue;
 				}
 
-				$targets[]    = $this->target(Target::PSU, $psu, $id, $psu[1]['Id'], uses: ['psus']);
+				// Without a live link the supply itself reports unknown watts.
+				// Distinguish that from an advertised but unreadable resource.
+				$absent       = Normalizer::status($psu[1]['Status'] ?? null)['absent'];
+				$metricsPath  = $absent ? null : $this->follow(Link::of($psu[1], 'Metrics'));
+				$uses         = $metricsPath === null ? ['psus', 'psu_watts'] : ['psus'];
+				$targets[]    = $this->target(Target::PSU, $psu, $id, $psu[1]['Id'], uses: $uses);
 				$have['psus'] = true;
-				$metrics      = $this->optional($this->follow(Link::of($psu[1], 'Metrics')));
+				$metrics      = $this->optional($metricsPath);
 
 				if ($metrics !== null) {
 					$targets[] = $this->target(Target::PSU_METRICS, $metrics, $id, $psu[1]['Id'], uses: ['psus']);

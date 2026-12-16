@@ -82,7 +82,8 @@ function redfish_test_key_file(): string {
 	return $path;
 }
 
-it('collects end-to-end with Collector using FixtureTransport, handling session login, discovery, stale session sweep, backoff, and IPMI fallback', function () {
+/** @return array{Collector, FixtureTransport, string, FixedClock} */
+function redfish_fixture_collector(): array {
 	$keyFile  = redfish_test_key_file();
 	$key      = VaultKey::fromFile($keyFile);
 	$entry    = (new Vault($key))->encrypt(new Secret('ro-pass-123'), 1, CredentialRepository::PASSWORD);
@@ -138,6 +139,12 @@ it('collects end-to-end with Collector using FixtureTransport, handling session 
 		$ipmi
 	);
 
+	return [$collector, $transport, $keyFile, $clock];
+}
+
+it('collects end-to-end with Collector using FixtureTransport, handling session login, discovery, stale session sweep, backoff, and IPMI fallback', function () {
+	[$collector, $transport, $keyFile] = redfish_fixture_collector();
+
 	expect(Collector::dueAfter(300))->toBe(270)
 		->and(Collector::backoff(300, 1, 0))->toBe(300)
 		->and(Collector::backoff(300, 2, 0))->toBe(600)
@@ -177,6 +184,79 @@ it('collects end-to-end with Collector using FixtureTransport, handling session 
 
 	@unlink($keyFile);
 });
+
+it('never attributes power readings from a removed supply to its replacement', function (bool $keepMetrics) {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$path = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.1';
+	$slot = 'System.Embedded.1/psu/PSU.Slot.1';
+
+	// Replay the discovery plan and the last value of each reading just as
+	// REPLACE does. Omitting a write leaves the previous value in the cache.
+	$watts = [];
+	$read = function () use ($collector, $clock, $slot, &$watts) {
+		$GLOBALS['__redfish_db_exec'] = [];
+		expect($collector->run(1, 240, true)['collected'])->toBe(1);
+
+		foreach ($GLOBALS['__redfish_db_exec'] as ['sql' => $sql, 'params' => $params]) {
+			if (str_starts_with($sql, 'REPLACE INTO plugin_redfish_discovery')) {
+				$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?'] = [[
+					'fingerprint' => $params[1], 'family' => $params[5], 'plan' => $params[11], 'discovered_at' => $params[14],
+				]];
+			}
+
+			if (str_starts_with($sql, 'REPLACE INTO plugin_redfish_reading') && $params[1] === $slot) {
+				$watts[$params[2]] = $params[3];
+			}
+		}
+
+		$clock->advance(300);
+
+		return [$watts['psu_input_watts'], $watts['psu_output_watts']];
+	};
+
+	try {
+		expect($read())->toBe([160.0, 145.0]);
+
+		if ($keepMetrics) {
+			// A temporary failure on the same supply leaves its last sample to age.
+			$transport->override[$path . '/Metrics'] = new HttpResponse(503, [], '{}');
+			expect($read())->toBe([160.0, 145.0]);
+			unset($transport->override[$path . '/Metrics']);
+
+			// A cached metrics target is no longer usable if the link is empty.
+			$transport->resources[$path]['Metrics'] = ['@odata.id' => ''];
+			expect($read())->toBe([null, null]);
+			$transport->resources[$path]['Metrics'] = ['@odata.id' => $path . '/Metrics'];
+			expect($read())->toBe([160.0, 145.0]);
+		}
+
+		$transport->resources[$path]['Status'] = ['State' => 'Absent'];
+		$transport->resources[$path . '/Metrics']['InputPowerWatts']['Reading'] = 0;
+		$transport->resources[$path . '/Metrics']['OutputPowerWatts']['Reading'] = 0;
+
+		if (!$keepMetrics) {
+			unset($transport->resources[$path]['Metrics']);
+			// Rebuild the plan during the absence and cache it for the replacement.
+			unset($GLOBALS['__redfish_db_rows']['FROM plugin_redfish_discovery WHERE bmc_id = ?']);
+		}
+
+		$absent = $read();
+		$transport->resources[$path]['Status'] = ['State' => 'Enabled', 'Health' => 'OK'];
+		unset($transport->resources[$path]['Metrics']);
+
+		expect($read())->toBe([null, null])
+			->and($absent)->toBe([null, null]);
+
+		// A real zero from the new supply remains a valid measurement.
+		$transport->resources[$path]['Metrics'] = ['@odata.id' => $path . '/NewMetrics'];
+		$transport->resources[$path . '/NewMetrics'] = $transport->resources[$path . '/Metrics'];
+		$transport->resources[$path . '/NewMetrics']['OutputPowerWatts']['Reading'] = 222;
+		expect($read())->toBe([0.0, 222.0]);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['cached metrics endpoint' => true, 'metrics link removed at discovery' => false]);
 
 it('exercises TemplateInstaller query file install, symlink refusal, modified-file refusal, and uninstall', function () {
 	$pluginRoot = dirname(__DIR__, 2);

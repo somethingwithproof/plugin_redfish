@@ -381,6 +381,14 @@ final class Normalizer {
 		$out->member(new Member($key, 'psu', $target->chassis, $name, Reading::SOURCE_SENSOR, $status['absent']));
 		$out->add(new Reading($key, 'health_code', $status['code'] === null ? null : (float) $status['code'], '', Reading::SOURCE_SENSOR, 'status', $status['state']));
 
+		// Invalidate the previous occupant's watts on absence or loss of
+		// the link. A failed fetch on an unchanged link can still age normally.
+		if ($status['absent'] || $target->supplies('psu_watts') || !is_string(Link::of($resource, 'Metrics'))) {
+			foreach (['psu_input_watts', 'psu_output_watts'] as $metric) {
+				$out->add(new Reading($key, $metric, null, 'W', Reading::SOURCE_SENSOR, 'psu.no_metrics', $status['state']));
+			}
+		}
+
 		return $out;
 	}
 
