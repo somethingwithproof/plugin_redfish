@@ -237,6 +237,10 @@ final class Discoverer {
 
 				if ($metrics !== null) {
 					$targets[] = $this->target(Target::PSU_METRICS, $metrics, $id, $psu[1]['Id'], uses: ['psus']);
+				} elseif ($metricsPath !== null) {
+					// A newly inserted supply can advertise Metrics before it
+					// answers. Retry only this path on subsequent polls.
+					$targets[] = new Target(Target::PSU_METRICS, $metricsPath, '', 'PowerSupplyMetrics', $id, $psu[1]['Id'], uses: ['psu_watts']);
 				}
 			}
 		}

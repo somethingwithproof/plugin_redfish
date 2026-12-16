@@ -66,6 +66,29 @@ final class Observation {
 		}
 	}
 
+	/** A retry may fail before reaching a supply already known to be absent or replaced. */
+	public function retainPsuInvalidations(self $first, bool $complete): void {
+		foreach ($first->readings as $key => $reading) {
+			if ($reading->rule === 'psu.no_metrics') {
+				$this->readings[$key] ??= $reading;
+			}
+		}
+
+		// A complete inventory must still be able to mark missing members gone.
+		if (!$complete) {
+			foreach ($first->members as $key => $member) {
+				if ($member->kind === 'psu' && $member->absent && !isset($this->members[$key])) {
+					$this->member($member);
+					$health = $first->find($key, 'health_code');
+
+					if ($health !== null) {
+						$this->add($health);
+					}
+				}
+			}
+		}
+	}
+
 	/**
 	 * Find.
 	 *

@@ -384,12 +384,17 @@ final class Normalizer {
 		// Invalidate the previous occupant's watts on absence or loss of
 		// the link. A failed fetch on an unchanged link can still age normally.
 		if ($status['absent'] || $target->supplies('psu_watts') || !is_string(Link::of($resource, 'Metrics'))) {
-			foreach (['psu_input_watts', 'psu_output_watts'] as $metric) {
-				$out->add(new Reading($key, $metric, null, 'W', Reading::SOURCE_SENSOR, 'psu.no_metrics', $status['state']));
-			}
+			self::clearPsuWatts($out, $key, $status['state']);
 		}
 
 		return $out;
+	}
+
+	/** Write explicit unknowns so a previous occupant's values cannot survive the cache update. */
+	public static function clearPsuWatts(Observation $out, string $key, string $state = ''): void {
+		foreach (['psu_input_watts', 'psu_output_watts'] as $metric) {
+			$out->add(new Reading($key, $metric, null, 'W', Reading::SOURCE_SENSOR, 'psu.no_metrics', $state));
+		}
 	}
 
 	/**
