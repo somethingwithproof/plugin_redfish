@@ -298,6 +298,38 @@ it('retains a confirmed PSU absence unless a successful retry replaces it', func
 	}
 })->with(['failed retry' => false, 'successful retry' => true]);
 
+it('preserves a confirmed temperature sensor absence across an incomplete retry', function () {
+	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$transport->resources = (new FixtureTransport('legacy'))->resources;
+	$thermal = '/redfish/v1/Chassis/1/Thermal';
+	$sensor  = '1/temperature/02-CPU 1';
+
+	try {
+		$initial = redfish_poll_fixture($collector, $clock);
+		expect($initial[$sensor]['temperature_celsius'])->toBe(40.0);
+
+		// Thermal reports absence before Power triggers rediscovery. The
+		// retry cannot read Thermal, so omitted rows keep their cached values.
+		$transport->resources[$thermal]['Temperatures'][1]['Status'] = ['State' => 'Absent'];
+		$transport->sequence['/redfish/v1/Chassis/1/Power'] = [new HttpResponse(404, [], '{}')];
+		$transport->sequence[$thermal] = [null, null, new HttpResponse(503, [], '{}')];
+		$partial = redfish_poll_fixture($collector, $clock);
+		$cached  = ($partial[$sensor] ?? []) + $initial[$sensor];
+		expect($cached['presence'])->toBe('absent')
+			->and($cached['health_code'])->toBeNull()
+			->and($partial['node']['members_absent'])->toBe($initial['node']['members_absent'] + 1);
+
+		$transport->resources[$thermal]['Temperatures'][1]['Status'] = ['State' => 'Enabled', 'Health' => 'OK'];
+		$transport->resources[$thermal]['Temperatures'][1]['ReadingCelsius'] = 0;
+		$recovered = redfish_poll_fixture($collector, $clock);
+		expect($recovered[$sensor]['presence'])->toBe('present')
+			->and($recovered[$sensor]['temperature_celsius'])->toBe(0.0);
+	} finally {
+		@unlink($keyFile);
+	}
+});
+
 it('publishes node power and invalidates watts while the new PSU endpoint is unavailable', function (string $scenario) {
 	[$collector, $transport, $keyFile, $clock] = redfish_fixture_collector();
 	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
