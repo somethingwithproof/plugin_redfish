@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 5960128fe9ea5ac2924754b965441012109a8c99ad9c489cace32a62491f55a4 -->
+<!-- Source: docs/operator-guide.md; SHA256: e450719d0c882f97ddb50e2148455946bfbb9df13a3e1d490543cfebb59df3bf -->
 
 <a id="redfish-operator-guide"></a>
 # Guía del operador de Redfish
@@ -9,7 +9,7 @@ Esta guía cubre la versión de desarrollo de plugin_redfish posterior a los hit
 ## Antes de instalar
 
 - Use Cacti 1.2.31 o posterior y PHP 8.2 o posterior. El complemento rechaza expresamente instalarse o activarse en versiones de PHP anteriores a 8.2.
-- Ejecute el sondeador de Cacti con acceso a la red de gestión BMC. El recopilador actual usa HTTPS hacia Redfish por TCP 443. No utiliza IPMI ni UDP 623; IPMI corresponde a una fase posterior.
+- El sondeador de Cacti asignado necesita acceso a la red de gestión del BMC. Redfish usa HTTPS en el puerto TCP 443 de forma predeterminada. La alternativa de solo lectura mediante IPMI está desactivada de forma predeterminada. Si la habilita para un BMC, ese sondeador también necesita `ipmitool` y acceso al puerto UDP 623 del BMC.
 - Elija una cuenta que pueda leer los recursos recopilados. No use una cuenta administrativa. Los nombres y permisos de roles de cada fabricante aún no se han validado en firmware BMC real; verifique la cuenta contra los recursos que expone su BMC.
 - Decida cómo leerán la clave de credenciales el sondeador y el servidor web, y cómo respaldará juntos la base de datos y esa clave.
 

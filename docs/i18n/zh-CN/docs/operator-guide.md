@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 5960128fe9ea5ac2924754b965441012109a8c99ad9c489cace32a62491f55a4 -->
+<!-- Source: docs/operator-guide.md; SHA256: e450719d0c882f97ddb50e2148455946bfbb9df13a3e1d490543cfebb59df3bf -->
 
 <a id="redfish-operator-guide"></a>
 # Redfish 操作指南
@@ -9,7 +9,7 @@
 ## 安装之前
 
 - 使用 Cacti 1.2.31 或更高版本，以及 PHP 8.2 或更高版本。插件会明确拒绝在 PHP 8.2 以下安装或启用。
-- 运行 Cacti 轮询器的主机必须能访问 BMC 管理网络。当前采集器通过 TCP 443 使用 HTTPS 访问 Redfish，不使用 IPMI 或 UDP 623；IPMI 属于后续阶段。
+- 分配给该设备的 Cacti 轮询器必须能访问 BMC 管理网络。Redfish 默认通过 TCP 端口 443 使用 HTTPS。只读 IPMI 回退功能默认关闭。如果为某个 BMC 启用此功能，对应的轮询器还需要安装 `ipmitool`，并且必须能访问该 BMC 的 UDP 端口 623。
 - 选择有权读取插件所采集资源的账户，不要使用管理员账户。厂商特定角色名称和权限尚未针对真实 BMC 固件验证；请根据 BMC 实际提供的资源验证账户权限。
 - 决定轮询器与 Web 服务器读取凭据密钥的方式，以及数据库与密钥共同备份的方法。
 

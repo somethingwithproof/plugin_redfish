@@ -5,7 +5,7 @@ This guide covers the development version of plugin_redfish after milestones 2 a
 ## Before installing
 
 - Use Cacti 1.2.31 or later and PHP 8.2 or later. The plugin deliberately refuses to install or enable on PHP versions below 8.2.
-- Run Cacti's poller with network access to the BMC management network. The current collector uses HTTPS to Redfish on TCP 443. It does not use IPMI or UDP 623; IPMI is a later phase.
+- The assigned Cacti poller needs access to the BMC management network. Redfish uses HTTPS on TCP port 443 by default. Read-only IPMI fallback is off by default. If you enable it for a BMC, that poller also needs `ipmitool` and access to UDP port 623 on that BMC.
 - Choose an account that can read the resources the plugin collects. Do not use an administrator account. Vendor-specific role names and permissions are not qualified against real BMC firmware yet; verify the account against the resources your BMC exposes.
 - Decide how the poller and web server will read the credential key, and how the database and that key will be backed up together.
 
