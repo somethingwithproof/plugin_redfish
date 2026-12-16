@@ -52,22 +52,9 @@ final class RackSummaryScript {
 		}
 
 		$memberCaches = [];
-		$seen         = [];
 
 		foreach ($this->racks->members($rack->id) as $member) {
-			$cache = $this->caches->forHost($member['host_id'], $member['bmc_id']);
-
-			// Each member has its own read snapshot. A move between reads
-			// must not count the same controller twice.
-			if ($cache !== null) {
-				if (isset($seen[$cache->bmcId])) {
-					$cache = null;
-				} else {
-					$seen[$cache->bmcId] = true;
-				}
-			}
-
-			$memberCaches[] = $cache;
+			$memberCaches[] = $this->caches->forHost($member['host_id'], $member['bmc_id']);
 		}
 
 		return RackPowerSummary::compute($rack, $memberCaches, $this->freshness);

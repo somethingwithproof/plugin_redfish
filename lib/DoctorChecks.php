@@ -130,6 +130,8 @@ final class DoctorChecks {
 				$rackIssues[] = sprintf('%s coverage %.1f%% below floor %.1f%%', $rack->name, $summary->coveragePct, $rack->minCoveragePct);
 			} elseif ($summary->powerBudgetWatts !== null && $summary->powerWatts > $summary->powerBudgetWatts) {
 				$rackIssues[] = sprintf('%s at %.1fW exceeds budget %.1fW', $rack->name, $summary->powerWatts, $summary->powerBudgetWatts);
+			} elseif ($summary->powerBudgetWatts !== null && $summary->membersReporting < $summary->membersTotal) {
+				$rackIssues[] = sprintf('%s has %d of %d members reporting. Doctor cannot verify the power budget.', $rack->name, $summary->membersReporting, $summary->membersTotal);
 			}
 		}
 
@@ -190,7 +192,7 @@ final class DoctorChecks {
 				'status'      => $rackWarn ? 'warn' : 'ok',
 				'message'     => $rackWarn
 					? implode('; ', $rackIssues)
-					: sprintf('%d rack(s) within power budget and coverage floor.', count($allRacks)),
+					: sprintf('No power budget or coverage warnings across %d rack(s).', count($allRacks)),
 				'details'     => ['racks' => count($allRacks), 'issues' => count($rackIssues)],
 				'remediation' => $rackWarn ? 'Check offline rack members or adjust rack power budgets and minimum coverage thresholds.' : '',
 			],

@@ -77,15 +77,19 @@ final readonly class RackPowerSummary {
 		$total     = count($memberCaches);
 		$reporting = 0;
 		$sumWatts  = 0.0;
+		$seen      = [];
 
 		foreach ($memberCaches as $cache) {
-			if ($cache === null) {
+			// A controller can move between member reads. Only a usable
+			// reading claims it, and both devices stay in the denominator.
+			if ($cache === null || isset($seen[$cache->bmcId])) {
 				continue;
 			}
 
 			$watts = $cache->served(Member::NODE, 'power_watts', $freshness);
 
 			if ($watts !== null) {
+				$seen[$cache->bmcId] = true;
 				$reporting++;
 				$sumWatts += $watts;
 			}
