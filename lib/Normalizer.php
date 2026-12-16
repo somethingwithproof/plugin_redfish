@@ -155,23 +155,41 @@ final class Normalizer {
 	 * @param array<array-key, mixed> $entry
 	 */
 	public static function legacyId(array $entry): string {
-		$uri = $entry['DataSourceUri'] ?? null;
+		return self::legacyIdentity($entry)[0];
+	}
+
+	/**
+	 * @param array<array-key, mixed> $entry
+	 * @return array{string, bool} identifier and whether the URI points into an array
+	 */
+	private static function legacyIdentity(array $entry): array {
+		$uri  = $entry['DataSourceUri'] ?? null;
+		$slot = false;
 
 		if (is_string($uri) && $uri !== '') {
-			$segment = basename(rtrim(explode('#', $uri)[0], '/'));
+			[$path, $fragment] = array_pad(explode('#', $uri, 2), 2, '');
+			$segment = basename(rtrim($path, '/'));
 
-			if ($segment !== '' && $segment !== '.') {
-				return rawurldecode($segment);
+			// Thermal#/Temperatures/0 identifies a slot in a shared resource.
+			// Use the member's own Id or name so reordering keeps its graph.
+			$slot = preg_match('~^/(?:Temperatures|Fans|PowerSupplies|TemperatureReadingsCelsius)/[0-9]+(?:/|$)~', rawurldecode($fragment)) === 1;
+
+			if (!$slot && $segment !== '' && $segment !== '.') {
+				return [rawurldecode($segment), false];
 			}
 		}
 
 		$memberId = $entry['MemberId'] ?? null;
 
-		if (is_string($memberId) && $memberId !== '' && !ctype_digit($memberId)) {
-			return $memberId;
+		if ($slot && is_string($memberId)) {
+			$memberId = trim($memberId);
 		}
 
-		return is_string($entry['Name'] ?? null) ? trim($entry['Name']) : '';
+		if (is_string($memberId) && $memberId !== '' && !ctype_digit($memberId)) {
+			return [$memberId, $slot];
+		}
+
+		return [is_string($entry['Name'] ?? null) ? trim($entry['Name']) : '', $slot];
 	}
 
 	/**
@@ -301,20 +319,7 @@ final class Normalizer {
 		}
 
 		if ($target->supplies('temperatures')) {
-			$readings = is_array($resource['TemperatureReadingsCelsius'] ?? null) ? array_slice($resource['TemperatureReadingsCelsius'], 0, self::MAX_MEMBERS) : [];
-
-			foreach ($readings as $entry) {
-				if (!is_array($entry)) {
-					continue;
-				}
-
-				$id     = self::legacyId(['DataSourceUri' => $entry['DataSourceUri'] ?? null, 'Name' => $entry['DeviceName'] ?? null]);
-				$member = Member::key($target->chassis, 'temperature', $id);
-
-				if ($member === null || isset($out->members[$member])) {
-					continue;
-				}
-
+			foreach (self::memberEntries($target, $resource, 'TemperatureReadingsCelsius', 'temperature') as $member => [$id, $entry]) {
 				$out->member(new Member($member, 'temperature', $target->chassis, $id, Reading::SOURCE_SENSOR));
 				$out->add(new Reading($member, 'temperature_celsius', self::number($entry['Reading'] ?? null), 'Cel', Reading::SOURCE_SENSOR, 'thermal_metrics.reading'));
 				// An excerpt carries no Status: health is unknown, not OK.
@@ -403,16 +408,16 @@ final class Normalizer {
 		$out = new Observation();
 
 		if ($target->supplies('temperatures')) {
-			foreach (self::entries($resource, 'Temperatures') as $entry) {
-				self::legacyMember($out, $target, 'temperature', $entry, static function (string $key, array $entry, string $state) use ($out): void {
+			foreach (self::memberEntries($target, $resource, 'Temperatures', 'temperature') as $member => [$id, $entry]) {
+				self::legacyMember($out, $target, 'temperature', $member, $id, $entry, static function (string $key, array $entry, string $state) use ($out): void {
 					$out->add(new Reading($key, 'temperature_celsius', self::number($entry['ReadingCelsius'] ?? null), 'Cel', Reading::SOURCE_LEGACY, 'legacy.temperature', $state));
 				});
 			}
 		}
 
 		if ($target->supplies('fans')) {
-			foreach (self::entries($resource, 'Fans') as $entry) {
-				self::legacyMember($out, $target, 'fan', $entry, static function (string $key, array $entry, string $state) use ($out): void {
+			foreach (self::memberEntries($target, $resource, 'Fans', 'fan') as $member => [$id, $entry]) {
+				self::legacyMember($out, $target, 'fan', $member, $id, $entry, static function (string $key, array $entry, string $state) use ($out): void {
 					$unit = match ($entry['ReadingUnits'] ?? null) {
 						'RPM'     => 'RPM',
 						'Percent' => '%',
@@ -451,8 +456,8 @@ final class Normalizer {
 		}
 
 		if ($target->supplies('psus')) {
-			foreach (self::entries($resource, 'PowerSupplies') as $entry) {
-				self::legacyMember($out, $target, 'psu', $entry, static function (string $key, array $entry, string $state) use ($out): void {
+			foreach (self::memberEntries($target, $resource, 'PowerSupplies', 'psu') as $member => [$id, $entry]) {
+				self::legacyMember($out, $target, 'psu', $member, $id, $entry, static function (string $key, array $entry, string $state) use ($out): void {
 					$output = self::number($entry['PowerOutputWatts'] ?? null) ?? self::number($entry['LastPowerOutputWatts'] ?? null);
 
 					$out->add(new Reading($key, 'psu_input_watts', self::number($entry['PowerInputWatts'] ?? null), 'W', Reading::SOURCE_LEGACY, 'legacy.psu_input', $state));
@@ -517,21 +522,54 @@ final class Normalizer {
 	}
 
 	/**
+	 * Resolve the whole array before emitting readings. A repeated fallback
+	 * name makes every occurrence ambiguous, including the first.
+	 *
+	 * @param array<string, mixed> $resource
+	 * @return array<string, array{string, array<array-key, mixed>}>
+	 */
+	private static function memberEntries(Target $target, array $resource, string $field, string $kind): array {
+		$members   = [];
+		$truncated = is_array($resource[$field] ?? null) && count($resource[$field]) > self::MAX_MEMBERS;
+
+		foreach (self::entries($resource, $field) as $entry) {
+			[$id, $slot] = self::legacyIdentity($field === 'TemperatureReadingsCelsius'
+				? ['DataSourceUri' => $entry['DataSourceUri'] ?? null, 'Name' => $entry['DeviceName'] ?? null]
+				: $entry);
+
+			// A duplicate could be beyond the processing limit.
+			if ($id === '' || ($slot && $truncated)) {
+				continue;
+			}
+
+			// An extra path segment separates a fallback name from a real
+			// Sensor Id. Digest the full name before key truncation or SQL collation.
+			$key = $slot
+				? Member::key($target->chassis, $kind . '/array', substr(hash('sha256', $id), 0, 32))
+				: Member::key($target->chassis, $kind, $id);
+
+			if ($key === null) {
+				continue;
+			}
+
+			if ($slot && array_key_exists($key, $members)) {
+				$members[$key] = null;
+			} else {
+				$members[$key] ??= [$id, $entry];
+			}
+		}
+
+		return array_filter($members);
+	}
+
+	/**
 	 * Add a legacy member with its health, then its readings through
-	 * $readings unless it is absent. Entries without a stable identifier,
-	 * and duplicates, are skipped rather than keyed by position.
+	 * $readings unless it is absent.
 	 *
 	 * @param array<array-key, mixed>                                  $entry
 	 * @param callable(string, array<array-key, mixed>, string): void $readings
 	 */
-	private static function legacyMember(Observation $out, Target $target, string $kind, array $entry, callable $readings): void {
-		$id  = self::legacyId($entry);
-		$key = Member::key($target->chassis, $kind, $id);
-
-		if ($key === null || isset($out->members[$key])) {
-			return;
-		}
-
+	private static function legacyMember(Observation $out, Target $target, string $kind, string $key, string $id, array $entry, callable $readings): void {
 		$status = self::status($entry['Status'] ?? null);
 		$name   = is_string($entry['Name'] ?? null) ? substr($entry['Name'], 0, 255) : $id;
 

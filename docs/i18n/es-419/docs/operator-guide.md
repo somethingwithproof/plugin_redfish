@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: b01d6327eb3f533c015d43625aa4bc9696d08db1365119a519902e46e5eae923 -->
+<!-- Source: docs/operator-guide.md; SHA256: 5960128fe9ea5ac2924754b965441012109a8c99ad9c489cace32a62491f55a4 -->
 
 <a id="redfish-operator-guide"></a>
 # Guía del operador de Redfish
@@ -43,6 +43,13 @@ El formulario BMC y la página de estado muestran la recopilación y la antigüe
 En la página BMC, elija **Create Device** para crear un dispositivo Cacti independiente o **Add Graphs** para vincular las consultas a un servidor existente. Revise el plan antes de confirmar. El complemento no sondea el BMC mediante las comprobaciones de disponibilidad de dispositivos Cacti. El creador necesita acceso administrativo Redfish y permiso de gestión de dispositivos Cacti. Un dispositivo nuevo que el creador no pueda ver se revierte.
 
 Tras aprovisionar, use el flujo de creación de gráficos de Cacti para agregar resúmenes y gráficos por miembro. Un miembro ausente o desaparecido se lee como desconocido (`U`); su gráfico e historial RRD se conservan. Después de actualizar firmware o sustituir componentes, ejecute de nuevo **Add Graphs** para reindexar los miembros actuales. Elimine gráficos obsoletos manualmente solo cuando ya no necesite el historial.
+
+<a id="reindex-graphs-for-array-based-readings"></a>
+### Reindexar los gráficos de lecturas provenientes de arreglos
+
+Si el BMC indica una fuente como `Thermal#/Temperatures/0`, un gráfico anterior con el índice `1/temperature/Thermal` puede mezclar lecturas de varios sensores. Después de la próxima recopilación completa de datos, vuelva a ejecutar **Add Graphs** y cree un gráfico para cada sensor. Conserve el gráfico anterior y su archivo RRD como referencia. No es posible atribuir el historial a un solo sensor de forma confiable. Revise los umbrales que sigan vinculados a la fuente de datos anterior.
+
+Las rutas de los sensores individuales conservan sus índices. Para cada elemento de un arreglo, el complemento genera un índice independiente a partir del identificador no numérico del miembro o de su nombre. Omite los elementos cuyo identificador falta o se repite. Si la lista supera los 128 miembros, no genera índices para los elementos del arreglo. Este comportamiento se probó con datos sintéticos.
 
 <a id="configure-alerts"></a>
 ## Configurar alertas

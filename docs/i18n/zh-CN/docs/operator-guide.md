@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: b01d6327eb3f533c015d43625aa4bc9696d08db1365119a519902e46e5eae923 -->
+<!-- Source: docs/operator-guide.md; SHA256: 5960128fe9ea5ac2924754b965441012109a8c99ad9c489cace32a62491f55a4 -->
 
 <a id="redfish-operator-guide"></a>
 # Redfish 操作指南
@@ -43,6 +43,13 @@ BMC 表单和健康页面显示采集状态及数据年龄。在创建告警阈�
 在 BMC 页面选择 **Create Device** 创建独立 Cacti 设备，或选择 **Add Graphs** 将 BMC 查询附加到现有服务器设备。确认前审核计划。插件不会通过 Cacti 设备可用性检查探测 BMC。创建者同时需要 Redfish 管理权限和 Cacti 设备管理权限。创建者无权查看的新设备会回滚。
 
 配置完成后，通过 Cacti 图表创建流程添加 Redfish 汇总和成员图表。BMC 成员变为缺失或消失时，读数为未知（`U`）；插件保留其图表和 RRD 历史。固件更新或组件替换后，再次运行 **Add Graphs** 以重新索引当前成员。只有在不再需要历史记录后才手动移除过时图表。
+
+<a id="reindex-graphs-for-array-based-readings"></a>
+### 为来自数组的读数重新建立图表索引
+
+如果 BMC 报告的读数来源为 `Thermal#/Temperatures/0` 之类的路径，原来以 `1/temperature/Thermal` 为索引的图表可能混有多个传感器的读数。下次完成全量采集后，请再次运行 **Add Graphs**，为每个传感器分别创建图表。请保留旧图表和对应的 RRD 文件以供参考。旧图表中的历史数据无法可靠地归到某一个传感器名下。请检查仍在使用旧数据源的告警阈值。
+
+指向单个传感器的路径保留原有索引。对于数组中的各项，插件根据成员的非纯数字 ID 或名称分别建立索引，跳过标识符缺失或重复的项。如果列表中的成员超过 128 个，插件将不为数组项建立索引。上述行为已使用模拟数据进行测试。
 
 <a id="configure-alerts"></a>
 ## 配置告警
