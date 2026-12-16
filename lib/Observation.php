@@ -66,7 +66,7 @@ final class Observation {
 		}
 	}
 
-	/** Keep invalidated watts and confirmed fan or supply absences across an incomplete retry. */
+	/** Keep invalidated watts and confirmed member absences across an incomplete retry. */
 	public function retainPsuInvalidations(self $first, bool $complete): void {
 		foreach ($first->readings as $key => $reading) {
 			if ($reading->rule === 'psu.no_metrics') {
@@ -77,7 +77,8 @@ final class Observation {
 		// A complete inventory must still be able to mark missing members gone.
 		if (!$complete) {
 			foreach ($first->members as $key => $member) {
-				if ($member->absent && in_array($member->kind, ['psu', 'fan'], true) && !isset($this->members[$key])) {
+				if ($member->absent && in_array($member->kind, ['psu', 'fan', 'temperature'], true)
+					&& !isset($this->members[$key])) {
 					$this->member($member);
 					$health = $first->find($key, 'health_code');
 
