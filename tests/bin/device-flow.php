@@ -201,6 +201,22 @@ function flow_bmc($name, $port, $credential, $host = 0, $id = 0) {
 	return redfish_bmcs()->save($bmc, 1);
 }
 
+function flow_replacement_bmc($fixture) {
+	// Setup stopped its servers, but the disabled BMCs still own their
+	// ports in the registry. Even r8's old port would skip the port change.
+	for ($attempt = 0; $attempt < 10; $attempt++) {
+		$fake = new FakeBmc($fixture);
+
+		if (redfish_bmcs()->addressHolder('bmc.test', $fake->port, 0) === null) {
+			return $fake;
+		}
+
+		unset($fake);
+	}
+
+	throw new RuntimeException('Could not start the replacement BMC on an unregistered port');
+}
+
 function flow_ds($hostId, $templateName, $index) {
 	return (int) db_fetch_cell_prepared('SELECT dl.id FROM data_local AS dl INNER JOIN data_template AS dt ON dt.id = dl.data_template_id WHERE dl.host_id = ? AND dt.hash = ? AND dl.snmp_index = ? ORDER BY dl.id LIMIT 1', array($hostId, T::hash('data_template', $templateName), $index));
 }
@@ -422,8 +438,12 @@ if ($argv[1] === 'setup') {
 	// another port, which the plugin treats as a changed BMC and rediscovers.
 	$fans = array_values(array_diff(flow_fans(8), array('Fan03')));
 	$fans[] = 'Fan09';
-	$fake   = new FakeBmc(flow_fixture('fans8-new', $fans));
-	flow_bmc('r8', $fake->port, (int) flow_state('credential'), $host8, $bmc8);
+	$fake   = flow_replacement_bmc(flow_fixture('fans8-new', $fans));
+
+	if (flow_bmc('r8', $fake->port, (int) flow_state('credential'), $host8, $bmc8) !== $bmc8) {
+		throw new RuntimeException('Could not save the replacement BMC for r8');
+	}
+
 	$run = flow_collect();
 	db_execute("UPDATE plugin_redfish_bmc SET admin_state = 'disabled'");
 	flow_expect($run['collected'] === 1, 'the collector read the changed BMC');
