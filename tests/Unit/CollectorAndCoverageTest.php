@@ -460,6 +460,37 @@ it('exercises TemplateInstaller query file install, symlink refusal, modified-fi
 	@rmdir($cactiTmp);
 });
 
+it('previews rack labels by site without assigning devices or guessing at typos', function () {
+	$GLOBALS['__redfish_db_rows']['FROM host WHERE location !='] = [
+		['id' => 10, 'site_id' => 1, 'location' => ' R01 '],
+		['id' => 11, 'site_id' => 1, 'location' => 'R01'],
+		['id' => 12, 'site_id' => 1, 'location' => 'RO1'],
+		['id' => 13, 'site_id' => 2, 'location' => 'R01'],
+		['id' => 14, 'site_id' => 2, 'location' => '  '],
+	];
+
+	$racks = new RackRepository(false, new FixedClock(1_800_000_000));
+
+	expect($racks->seedCandidates())->toBe([
+		['site_id' => 1, 'location' => 'R01', 'host_ids' => [10, 11]],
+		['site_id' => 1, 'location' => 'RO1', 'host_ids' => [12]],
+		['site_id' => 2, 'location' => 'R01', 'host_ids' => [13]],
+	])->and($GLOBALS['__redfish_db_exec'])->toBe([]);
+});
+
+it('allows rack names across sites but rejects duplicate names within a site and shared devices', function () {
+	$doc = CascProvider::buildDocument([], [], [new Rack(1, 1, 'R01'), new Rack(2, 2, 'R01')]);
+	expect(CascProvider::validate($doc))->toBe([]);
+
+	$duplicate = $doc;
+	$duplicate['racks'][1]['site_id'] = 1;
+	expect(implode("\n", CascProvider::validate($duplicate)))->toContain('duplicate rack');
+
+	$doc['racks'][0]['members'] = [['host_id' => 10]];
+	$doc['racks'][1]['members'] = [['host_id' => 10]];
+	expect(implode("\n", CascProvider::validate($doc)))->toContain('duplicate host_id 10');
+});
+
 it('exercises RackRepository, CredentialRepository, and BmcRepository CRUD and audit methods', function () {
 	$clock = new FixedClock(1_800_000_000);
 	$racks = new RackRepository(false, $clock);
