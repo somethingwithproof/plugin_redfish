@@ -169,3 +169,27 @@ it('falls back to host cache when a rack member references a deleted BMC id', fu
 		->and($summary->powerWatts)->toBe(420.0)
 		->and($summary->membersReporting)->toBe(1);
 });
+
+it('counts a controller only once if it moves between member reads', function () {
+	$now   = 1_800_000_000;
+	$clock = new FixedClock($now);
+
+	// Both host lookups return the same controller in successive snapshots.
+	$GLOBALS['__redfish_db_rows'] = [
+		'FROM plugin_redfish_rack WHERE id = ?' => [['id' => 1, 'site_id' => 1, 'name' => 'Rack-Move', 'power_budget_watts' => 1000.0, 'min_coverage_pct' => 50.0, 'notes' => '']],
+		'FROM plugin_redfish_rack_member WHERE rack_id = ?' => [
+			['host_id' => 10, 'rack_id' => 1, 'bmc_id' => 55, 'unit_position' => 1],
+			['host_id' => 11, 'rack_id' => 1, 'bmc_id' => 0, 'unit_position' => 2],
+		],
+		'WHERE b.host_id = ?' => [['id' => 55, 'created_at' => $now - 600, 'last_success' => $now - 30]],
+		'FROM plugin_redfish_reading WHERE bmc_id = ?' => [['member_key' => Member::NODE, 'metric' => 'power_watts', 'value' => 420.0, 'unit' => 'W', 'observed_at' => $now - 30]],
+	];
+
+	$script = new \Somethingwithproof\Redfish\RackSummaryScript(
+		new \Somethingwithproof\Redfish\RackRepository(false, $clock),
+		new \Somethingwithproof\Redfish\NodeCacheRepository(false),
+		new FreshnessEvaluator($clock, 300, 2, 4),
+	);
+
+	expect($script->answer(1))->toBe('power_watts:420 power_budget_watts:1000 utilization_pct:42 headroom_watts:U members_total:2 members_reporting:1 coverage_pct:50');
+});

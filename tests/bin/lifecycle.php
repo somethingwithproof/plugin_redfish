@@ -217,6 +217,39 @@ switch ($action) {
 		);
 
 		break;
+	case 'rack_bmc_move':
+		include_once($config['base_path'] . '/plugins/redfish/setup.php');
+		redfish_boot();
+		$called_by_script_server = true;
+		$reporting = error_reporting();
+		require_once($config['base_path'] . '/plugins/redfish/scripts/ss_redfish_rack.php');
+		error_reporting($reporting);
+
+		$bmcs   = redfish_bmcs();
+		$racks  = redfish_racks();
+		$rackId = $racks->save(new \Somethingwithproof\Redfish\Rack(0, 1, 'R01', 1000, 50), 1);
+		$input  = ['name' => 'original', 'address' => '192.0.2.41', 'host_id' => '41', 'credential_id' => '1', 'tls_mode' => 'system', 'enabled' => 'on'];
+		$id     = $bmcs->save(\Somethingwithproof\Redfish\BmcInput::parse($input, 0)->bmc, 1);
+		$power  = "INSERT INTO plugin_redfish_reading (bmc_id, member_key, metric, value, unit, observed_at) VALUES (?, 'node', 'power_watts', ?, 'W', ?)";
+		db_execute_prepared($power, [$id, 310, time()]);
+		$racks->assignHost($rackId, 41, $id, 1, 1);
+		$result = ['original' => ss_redfish_rack($rackId)];
+
+		$bmcs->save(\Somethingwithproof\Redfish\BmcInput::parse(['host_id' => '42'] + $input, $id)->bmc, 1);
+		$result['moved'] = ss_redfish_rack($rackId);
+		$racks->assignHost($rackId, 42, 0, 2, 1);
+		$result['destination'] = ss_redfish_rack($rackId);
+
+		$replacement = ['name' => 'replacement', 'address' => '192.0.2.42'] + $input;
+		$newId = $bmcs->save(\Somethingwithproof\Redfish\BmcInput::parse($replacement, 0)->bmc, 1);
+		db_execute_prepared($power, [$newId, 420, time()]);
+		$result['replacement'] = ss_redfish_rack($rackId);
+
+		// Simulate a dangling positive assignment. Normal deletion clears the binding.
+		db_execute_prepared('DELETE FROM plugin_redfish_bmc WHERE id = ?', [$id]);
+		$result['deleted'] = ss_redfish_rack($rackId);
+
+		break;
 	case 'collector_flow':
 	case 'collector_second':
 	case 'collector_victim':
