@@ -105,6 +105,32 @@ it('discovers the subsystem model and picks a source per reading on the Dell sha
 		->and(implode(' ', $fake->log()))->not->toContain('$');
 });
 
+it('keeps explicit fan absence only when an incomplete retry never reached the fan', function () {
+	$key  = 'System.Embedded.1/fan/Fan.Embedded.1A';
+	$path = '/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/Fan.Embedded.1A';
+	[, $first] = redfish_observe('dell-subsystem', function (FixtureTransport $fake) use ($path) {
+		$fake->resources[$path]['Status'] = ['State' => 'Absent'];
+	});
+
+	// A later resource triggered rediscovery, then the retry stopped early.
+	$retry = new Observation();
+	$retry->retainPsuInvalidations($first, false);
+	expect($retry->members[$key]->absent)->toBeTrue()
+		->and($retry->find($key, 'health_code')?->state)->toBe('Absent')
+		->and($retry->find($key, 'fan_speed'))->toBeNull()
+		->and($retry->members)->not->toHaveKey('System.Embedded.1/fan/Fan.Embedded.3A');
+
+	// Even a partial retry supersedes absence if it did reach this fan.
+	[, $recovered] = redfish_observe('dell-subsystem');
+	$recovered->retainPsuInvalidations($first, false);
+	expect($recovered->members[$key]->absent)->toBeFalse()
+		->and($recovered->find("$key:secondary", 'fan_speed')?->value)->toBe(7920.0);
+
+	$complete = new Observation();
+	$complete->retainPsuInvalidations($first, true);
+	expect($complete->members)->not->toHaveKey($key);
+});
+
 it('falls back to legacy Power and Thermal and ignores cross-host links', function () {
 	[$plan, $obs] = redfish_observe('legacy');
 

@@ -174,6 +174,21 @@ final class MemberQuery {
 
 		[$metric, $unit] = $spec;
 
+		// A partial poll may update the fan without marking an omitted
+		// rotor gone. Its parent always reports a health row, even when
+		// health is unknown. Older rows lack the rotor rule. Keep serving
+		// those normally until refreshed, since IDs and labels can collide.
+		if (NodeCache::secondRotor($member) && ($cache->reading($member['key'], 'health_code')['rule'] ?? '') === Member::ROTOR_HEALTH_RULE) {
+			$key      = substr($member['key'], 0, -strlen(Member::ROTOR_KEY_SUFFIX));
+			$fan      = $cache->memberAt('fan', IndexKey::of($key));
+			$observed = $cache->reading($key, 'health_code')['observed_at'] ?? 0;
+
+			if ($fan === null || $fan['key'] !== $key || $fan['presence'] !== 'present'
+				|| $observed !== ($cache->reading($member['key'], $metric)['observed_at'] ?? 0)) {
+				return null;
+			}
+		}
+
 		// A fan in percent is never presented as RPM, nor the reverse.
 		if ($unit !== '' && ($cache->reading($member['key'], $metric)['unit'] ?? '') !== $unit) {
 			return null;

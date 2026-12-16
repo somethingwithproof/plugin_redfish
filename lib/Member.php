@@ -30,6 +30,15 @@ final readonly class Member {
 	 */
 	public const NODE = 'node';
 
+	/** A second rotor shares its fan's resource, but has its own graph. */
+	public const ROTOR_KEY_SUFFIX = ':secondary';
+
+	/** Label suffix reserved within the stored member name. */
+	public const ROTOR_NAME_SUFFIX = ' (secondary)';
+
+	/** Only a generated rotor inherits its parent's health. */
+	public const ROTOR_HEALTH_RULE = 'fan.secondary_status';
+
 	/**
 	 * Initialize a new Member instance.
 	 *

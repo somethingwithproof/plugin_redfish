@@ -342,7 +342,7 @@ final class Normalizer {
 			return $out;
 		}
 
-		$name = is_string($resource['Name'] ?? null) ? substr($resource['Name'], 0, 255) : $target->member;
+		$name = is_string($resource['Name'] ?? null) ? mb_strcut($resource['Name'], 0, 255, 'UTF-8') : $target->member;
 		$out->member(new Member($key, 'fan', $target->chassis, $name, Reading::SOURCE_SENSOR, $status['absent']));
 		$out->add(new Reading($key, 'health_code', $status['code'] === null ? null : (float) $status['code'], '', Reading::SOURCE_SENSOR, 'status', $status['state']));
 
@@ -355,11 +355,12 @@ final class Normalizer {
 
 		// A second rotor is a second index under the same fan identity.
 		if (is_array($resource['SecondarySpeedPercent'] ?? null)) {
-			$second = $key . ':secondary';
-			$out->member(new Member($second, 'fan', $target->chassis, $name . ' (secondary)', Reading::SOURCE_SENSOR));
+			$second = $key . Member::ROTOR_KEY_SUFFIX;
+			$label  = mb_strcut($name, 0, 255 - strlen(Member::ROTOR_NAME_SUFFIX), 'UTF-8') . Member::ROTOR_NAME_SUFFIX;
+			$out->member(new Member($second, 'fan', $target->chassis, $label, Reading::SOURCE_SENSOR));
 			[$value, $unit, $rule] = self::fanSpeed($resource['SecondarySpeedPercent'], $target->secondaryUnit, $family);
 			$out->add(new Reading($second, 'fan_speed', $value, $unit, Reading::SOURCE_SENSOR, $rule, $status['state']));
-			$out->add(new Reading($second, 'health_code', $status['code'] === null ? null : (float) $status['code'], '', Reading::SOURCE_SENSOR, 'status', $status['state']));
+			$out->add(new Reading($second, 'health_code', $status['code'] === null ? null : (float) $status['code'], '', Reading::SOURCE_SENSOR, Member::ROTOR_HEALTH_RULE, $status['state']));
 		}
 
 		return $out;

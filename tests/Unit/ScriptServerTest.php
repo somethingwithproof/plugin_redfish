@@ -17,12 +17,14 @@
  * more details.
  */
 
+use Somethingwithproof\Redfish\BmcHealth;
 use Somethingwithproof\Redfish\FixedClock;
 use Somethingwithproof\Redfish\FreshnessEvaluator;
 use Somethingwithproof\Redfish\IndexKey;
 use Somethingwithproof\Redfish\MemberQuery;
 use Somethingwithproof\Redfish\NodeCacheRepository;
 use Somethingwithproof\Redfish\Normalizer;
+use Somethingwithproof\Redfish\ReadingRepository;
 use Somethingwithproof\Redfish\SummaryScript;
 use Somethingwithproof\Redfish\Target;
 
@@ -257,6 +259,91 @@ it('serves a fan only on the graph of its own unit', function () {
 		->and($q->answer(10, 'fan', 'get', 'fan_rpm', '1/fan/R1'))->toBe('5400')
 		->and($q->answer(10, 'fan', 'get', 'fan_percent', '1/fan/R1'))->toBe('U');
 });
+
+// Keep only the upserts from each partial poll. An unrelated resource
+// failed, so the reader cannot mark every unreported member gone.
+function redfish_poll_fan(Target $target, array $resource, int $age, bool $remote = false): MemberQuery {
+	$obs = Normalizer::normalize($target, $resource, 'dell');
+	$repo = new ReadingRepository(false);
+	$at = REDFISH_NOW - $age;
+	$rows = &$GLOBALS['__redfish_db_rows'];
+	$rows['FROM plugin_redfish_bmc AS b'] = [['id' => 1, 'last_success' => $at]];
+	$rows['FROM plugin_redfish_lease'] = [[1]];
+	$rows['FROM plugin_redfish_bmc WHERE id'] = [[1]];
+	$GLOBALS['__redfish_db_exec'] = [];
+
+	$ok = $remote
+		? $repo->mirrorFromRemote(1, 2, $at, new BmcHealth(1), null, $obs, false, false)
+		: $repo->commit(1, 'fixture', $at, new BmcHealth(1), null, $obs, false, false);
+	expect($ok)->toBeTrue();
+
+	foreach ($GLOBALS['__redfish_db_exec'] as $write) {
+		if (str_starts_with($write['sql'], 'INSERT INTO plugin_redfish_member ')) {
+			[, $key, $kind, $chassis, $name, , $presence] = $write['params'];
+			expect(strlen($name))->toBeLessThanOrEqual(255)
+				->and(mb_check_encoding($name, 'UTF-8'))->toBeTrue();
+			$rows['FROM plugin_redfish_member'][$key] = ['member_key' => $key, 'kind' => $kind, 'chassis_id' => $chassis, 'name' => $name, 'presence' => $presence];
+		} elseif (str_starts_with($write['sql'], 'REPLACE INTO plugin_redfish_reading ')) {
+			[, $key, $metric, $value, $unit, , $rule, , $time] = $write['params'];
+			$rows['FROM plugin_redfish_reading'][$key . '/' . $metric] = ['member_key' => $key, 'metric' => $metric, 'value' => $value, 'unit' => $unit, 'rule' => $rule, 'observed_at' => $time];
+		}
+	}
+
+	return redfish_query();
+}
+
+it('withholds a cached second rotor when only its parent was updated in a partial poll', function (bool $remote) {
+	$chassis = 'System.Embedded.1';
+	$id      = 'Fan.Embedded.1A';
+	$path    = "/redfish/v1/Chassis/$chassis/ThermalSubsystem/Fans/$id";
+	$target  = new Target(Target::FAN, $path, $id, 'Fan', $chassis, $id, 'rpm', 'rpm');
+	$fan     = json_decode(file_get_contents(dirname(__DIR__) . '/fixtures/dell-subsystem.json'), true, flags: JSON_THROW_ON_ERROR)[$path];
+	$key     = "$chassis/fan/$id";
+	$second  = "$key:secondary";
+	$poll    = fn (array $resource, int $age) => redfish_poll_fan($target, $resource, $age, $remote);
+
+	if ($remote) {
+		$fan['Name'] = str_repeat('é', 127);
+	}
+
+	$q = $poll($fan, 900);
+	expect($q->answer(10, 'fan', 'get', 'fan_rpm', $second))->toBe('7920')
+		->and($q->answer(10, 'fan', 'get', 'fan_health', $second))->toBe('0');
+
+	$absent = $fan;
+	$absent['Status'] = ['State' => 'Absent'];
+	unset($absent['Name']);
+	$q = $poll($absent, 600);
+	expect($q->answer(10, 'fan', 'index'))->toContain($second)
+		->and($q->answer(10, 'fan', 'get', 'fan_rpm', $second))->toBe('U')
+		->and($q->answer(10, 'fan', 'query', 'fan_health'))->toContain("$second!U\n");
+
+	$single = $fan;
+	unset($single['SecondarySpeedPercent']);
+	$q = $poll($single, 300);
+	expect($q->answer(10, 'fan', 'get', 'fan_rpm', $key))->toBe('8040')
+		->and($q->answer(10, 'fan', 'query', 'fan_rpm'))->toContain("$second!U\n")
+		->and($q->answer(10, 'fan', 'get', 'fan_health', $second))->toBe('U');
+
+	$fan['SecondarySpeedPercent']['SpeedRPM'] = 0;
+	$q = $poll($fan, 0);
+	expect($q->answer(10, 'fan', 'get', 'fan_rpm', $second))->toBe('0')
+		->and($q->answer(10, 'fan', 'get', 'fan_health', $second))->toBe('0');
+})->with(['local' => false, 'mirrored with long UTF-8 name' => true]);
+
+it('keeps a distinct fan whose identifier and name both look like a second rotor', function (bool $parent) {
+	if ($parent) {
+		redfish_poll_fan(new Target(Target::FAN, '/fans/A', 'A', 'Fan', '1', 'A'), ['Name' => 'Spare fan', 'Status' => ['State' => 'Absent']], 300);
+	}
+
+	$id = 'A:secondary';
+	$q = redfish_poll_fan(new Target(Target::FAN, '/fans/' . $id, $id, 'Fan', '1', $id), [
+		'Name' => 'Spare fan (secondary)', 'Status' => ['State' => 'Enabled', 'Health' => 'OK'], 'SpeedPercent' => ['Reading' => 78],
+	], 0);
+
+	expect($q->answer(10, 'fan', 'get', 'fan_percent', '1/fan/A:secondary'))->toBe('78')
+		->and($q->answer(10, 'fan', 'get', 'fan_health', '1/fan/A:secondary'))->toBe('0');
+})->with(['absent parent' => true, 'no parent' => false]);
 
 it('refuses unknown kinds, fields, indexes, commands, and devices without echoing them', function () {
 	redfish_cache(redfish_fans(2));
