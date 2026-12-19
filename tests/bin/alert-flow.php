@@ -92,7 +92,7 @@ if (!redfish_boot()) {
 
 require_once($config['base_path'] . '/plugins/thold/thold_functions.php');
 require_once($config['base_path'] . '/plugins/thold/includes/arrays.php');
-require_once($config['base_path'] . '/plugins/redfish/tests/Support/FakeBmc.php');
+require_once($config['base_path'] . '/plugins/redfish/tests/support/FakeBmc.php');
 
 use Somethingwithproof\Redfish\BmcInput;
 use Somethingwithproof\Redfish\BmcRepository;

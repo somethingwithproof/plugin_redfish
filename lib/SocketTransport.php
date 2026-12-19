@@ -60,7 +60,7 @@ final class SocketTransport implements HttpTransport {
 	 * @param bool $allowLoopback test binding only: accept a name that
 	 *                            resolves to 127.0.0.0/8 or ::1, so the fake
 	 *                            BMC can run on the test host. Production
-	 *                            code never sets it (tests/Security).
+	 *                            code never sets it (tests/security).
 	 */
 	public function __construct(
 		private readonly Endpoint $endpoint,

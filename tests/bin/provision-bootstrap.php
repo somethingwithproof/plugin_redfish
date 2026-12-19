@@ -50,7 +50,7 @@ if (!redfish_boot()) {
 	exit(2);
 }
 
-require_once($config['base_path'] . '/plugins/redfish/tests/Support/FakeBmc.php');
+require_once($config['base_path'] . '/plugins/redfish/tests/support/FakeBmc.php');
 
 use Somethingwithproof\Redfish\BmcInput;
 use Somethingwithproof\Redfish\BmcRepository;

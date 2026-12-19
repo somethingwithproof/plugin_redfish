@@ -297,14 +297,14 @@ it('keeps TLS verification on except where the pin is checked or the BMC opted o
 		->and($source)->toContain('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT');
 });
 
-it('guards every test script outside tests/Unit against web requests', function () {
+it('guards every test script outside tests/unit against web requests', function () {
 	$missing  = [];
 	$iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(redfish_root() . '/tests', FilesystemIterator::SKIP_DOTS));
 
 	foreach ($iterator as $file) {
 		$relative = substr($file->getPathname(), strlen(redfish_root()) + 1);
 
-		if ($file->getExtension() !== 'php' || str_starts_with($relative, 'tests/Unit/')) {
+		if ($file->getExtension() !== 'php' || str_starts_with($relative, 'tests/unit/')) {
 			continue;
 		}
 
