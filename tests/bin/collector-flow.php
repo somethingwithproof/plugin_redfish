@@ -58,7 +58,7 @@ use Somethingwithproof\Redfish\SocketTransport;
 
 include_once($config['base_path'] . '/plugins/redfish/setup.php');
 redfish_boot();
-require_once($config['base_path'] . '/plugins/redfish/tests/Support/FakeBmc.php');
+require_once($config['base_path'] . '/plugins/redfish/tests/support/FakeBmc.php');
 
 const FLOW_BUDGET = 240;
 
