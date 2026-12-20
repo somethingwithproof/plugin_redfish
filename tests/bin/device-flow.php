@@ -79,7 +79,7 @@ if (!redfish_boot()) {
 $called_by_script_server = true;
 require_once($config['base_path'] . '/plugins/redfish/scripts/ss_redfish_members.php');
 require_once($config['base_path'] . '/plugins/redfish/scripts/ss_redfish_summary.php');
-require_once($config['base_path'] . '/plugins/redfish/tests/Support/FakeBmc.php');
+require_once($config['base_path'] . '/plugins/redfish/tests/support/FakeBmc.php');
 
 use Somethingwithproof\Redfish\BmcInput;
 use Somethingwithproof\Redfish\BmcRepository;

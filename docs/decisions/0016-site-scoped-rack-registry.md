@@ -16,7 +16,7 @@ Use `host.location` only to suggest groups for review. [RackRepository::seedCand
 
 The registry can represent a rack without changing Cacti core. Operators must review membership when moving hardware. The [schema](../../lib/Schema.php) enforces the site and name pair and keys membership by device. Configuration validation rejects the same device in two racks.
 
-Run the [rack tests](../../tests/Unit/CollectorAndCoverageTest.php) with the shared Pest harness and `--filter=rack`. They exercise preview grouping and configuration validation. The preview needs an operator interface. Validate that workflow, the mixed-access view and site naming conventions in a pilot under [#59](https://github.com/somethingwithproof/plugin_redfish/issues/59).
+Run the [rack tests](../../tests/unit/collector_and_coverage_test.php) with the shared Pest harness and `--filter=rack`. They exercise preview grouping and configuration validation. The preview needs an operator interface. Validate that workflow, the mixed-access view and site naming conventions in a pilot under [#59](https://github.com/somethingwithproof/plugin_redfish/issues/59).
 
 ## Alternatives rejected
 

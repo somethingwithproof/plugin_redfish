@@ -69,7 +69,7 @@ final readonly class Bmc {
 	 * unchanged (a hand-edited row cannot point the collector at loopback).
 	 * An unknown TLS mode reads as System, which verifies, and never as
 	 * Unverified. Other loose values fall back to the defaults pinned by
-	 * tests/Unit/BmcTest.php.
+	 * tests/unit/bmc_test.php.
 	 *
 	 * @param array<array-key, mixed> $row
 	 */

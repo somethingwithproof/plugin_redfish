@@ -214,5 +214,5 @@ if (!function_exists('db_affected_rows')) {
 
 require_once dirname(__DIR__) . '/setup.php';
 require_once dirname(__DIR__) . '/include/autoload.php';
-require_once __DIR__ . '/Support/FixtureTransport.php';
-require_once __DIR__ . '/Support/FakeBmc.php';
+require_once __DIR__ . '/support/FixtureTransport.php';
+require_once __DIR__ . '/support/FakeBmc.php';
