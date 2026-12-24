@@ -62,7 +62,7 @@ it('reruns the delete when the server ends the transaction part way', function (
 
 	expect($log['BEGIN'])->toBe(2)
 		->and($log['COMMIT'])->toBe(1)
-		->and($log)->not->toHaveKey('ROLLBACK');
+		->and($log['ROLLBACK'])->toBe(1);
 });
 
 it('rolls back and reports failure when the BMC row delete keeps failing', function () {

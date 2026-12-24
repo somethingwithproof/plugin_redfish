@@ -141,7 +141,7 @@ final class RackRepository {
 			&& db_execute_prepared('DELETE FROM plugin_redfish_rack WHERE id = ?', [$id], true, $this->connection);
 
 		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}

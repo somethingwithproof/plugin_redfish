@@ -49,7 +49,7 @@ final class ReadingRepository {
 		$ok   = $held && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
 
 		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}
@@ -93,7 +93,7 @@ final class ReadingRepository {
 		$ok = $owned && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
 
 		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}

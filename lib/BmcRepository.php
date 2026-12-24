@@ -261,7 +261,7 @@ final class BmcRepository {
 			$id = $this->write($bmc, null);
 
 			if ($id === 0) {
-				db_rollback_transaction($this->connection);
+				TransactionStateRepository::rollback($this->connection);
 
 				return false;
 			}
@@ -270,7 +270,7 @@ final class BmcRepository {
 		}
 
 		if (!db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}
@@ -311,7 +311,7 @@ final class BmcRepository {
 			}
 
 			if (!db_execute_prepared('SAVEPOINT ' . self::DELETE_SAVEPOINT, [], true, $this->connection)) {
-				db_rollback_transaction($this->connection);
+				TransactionStateRepository::rollback($this->connection);
 
 				return false;
 			}
@@ -332,9 +332,7 @@ final class BmcRepository {
 				return true;
 			}
 
-			if ($this->inTransaction()) {
-				db_rollback_transaction($this->connection);
-			}
+			TransactionStateRepository::rollback($this->connection);
 		}
 
 		return false;

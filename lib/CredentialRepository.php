@@ -131,7 +131,7 @@ final class CredentialRepository {
 			&& db_affected_rows($this->connection) === 1;
 
 		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}
@@ -190,7 +190,7 @@ final class CredentialRepository {
 			&& db_affected_rows($this->connection) === 1;
 
 		if (!$ok || !db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}
