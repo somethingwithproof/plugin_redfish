@@ -176,6 +176,18 @@ function restore_inventory($bmc, $host) {
 	);
 }
 
+/** The content hash of each RRD file of the device; the poller recreates a missing file, so names prove nothing. */
+function restore_rrd_hashes($host) {
+	$hashes = array();
+
+	foreach (db_fetch_assoc_prepared('SELECT id FROM data_local WHERE host_id = ? ORDER BY id', array($host)) as $row) {
+		$path = get_data_source_path((int) $row['id'], true);
+		$hashes[basename($path)] = is_file($path) ? hash_file('sha256', $path) : '';
+	}
+
+	return $hashes;
+}
+
 /** RRD files of the device that hold an update made at or after $since. */
 function restore_written($host, $since) {
 	$written = 0;
@@ -223,7 +235,7 @@ switch ($step) {
 		$inventory = restore_inventory($bmc, $host);
 		restore_expect(count($inventory['sources']) > 0 && restore_written($host, (int) $state['started']) === count($inventory['sources']), 'the poll before the backup wrote every RRD file of the device: ' . count($inventory['sources']));
 		restore_expect(restore_fan($host) === '30', 'the device answers the fan speed before the backup');
-		restore_state(array('inventory' => $inventory));
+		restore_state(array('inventory' => $inventory, 'rrd_hashes' => restore_rrd_hashes($host)));
 
 		break;
 	case 'drift':
@@ -242,8 +254,11 @@ switch ($step) {
 			restore_expect($inventory[$name] === $expected, "the restore brought back $name exactly");
 		}
 
+		restore_expect(count($state['rrd_hashes']) > 0 && restore_rrd_hashes($host) === $state['rrd_hashes'], 'the restore brought back the content of every RRD file');
+
 		restore_expect((new \Somethingwithproof\Redfish\Schema(false))->isCurrent(), 'the restored plugin schema is current');
 
+		$last = (int) restore_health($bmc)['last_success'];
 		$fake = new FakeBmc(restore_fixture(30));
 		restore_bmc($fake, $credential, $host, $bmc);
 
@@ -264,7 +279,7 @@ switch ($step) {
 		restore_expect(hash_equals(FakeBmc::PASSWORD, $password), 'with the matching key the restored password decrypts');
 		restore_collect(restore_key('site'));
 		$health = restore_health($bmc);
-		restore_expect($health['failure_class'] === '' && (int) $health['last_success'] >= time() - 60, 'with the matching key the collector reads the BMC again');
+		restore_expect($health['failure_class'] === '' && $last > 0 && (int) $health['last_success'] > $last, 'with the matching key the collector reads the BMC again');
 		db_execute("UPDATE plugin_redfish_bmc SET admin_state = 'disabled'");
 		restore_state(array('restored' => time()));
 

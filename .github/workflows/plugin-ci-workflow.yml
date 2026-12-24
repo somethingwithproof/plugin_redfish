@@ -287,10 +287,12 @@ jobs:
       run: |
         touch log/cacti.log
         before=$(wc -l < log/cacti.log)
-        REDFISH_TEST_MYSQL_DEFAULTS="$HOME/.my.cnf" sh plugins/redfish/tests/bin/restore-replay.sh
+        status=0
+        REDFISH_TEST_MYSQL_DEFAULTS="$HOME/.my.cnf" sh plugins/redfish/tests/bin/restore-replay.sh || status=$?
         tail -n "+$((before + 1))" log/cacti.log >> log/integration.log
         head -n "$before" log/cacti.log > "$RUNNER_TEMP/cacti-before-restore.log"
         cat "$RUNNER_TEMP/cacti-before-restore.log" > log/cacti.log
+        exit "$status"
 
     - name: Check Cacti log for errors
       if: always()
