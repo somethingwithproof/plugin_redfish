@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Waxyaabaha ka baxsan baaxadda: dejinta xadka korontada ama qaabeyn kasta oo kale
 | Qayb | Bartilmaameed |
 |---|---|
 | Cacti | 1.2.31 ama ka dambeeya, iyadoo aan wax balastaro xudunta ah lahayn |
-| Xogta kaydka | MariaDB 10.2 ama MySQL 5.7 ama ka dambeeya: hal BMC aalad kasta waxaa lagu hayaa fure gaar ah oo ku jira tiir la soo saaray |
+| Xogta kaydka | MariaDB 10.2 ama MySQL 5.7 ama ka dambeeya: hal BMC aalad kasta waxaa lagu hayaa fure gaar ah oo ku jira tiir la soo saaray. MySQL waxay u baahan tahay nooc Cacti ah oo ka cusub 1.2.31 |
 | PHP | 8.2 ama ka dambeeya; meelaha laga galo waxay sii ahaadaan kuwo lagu falanqayn karo 8.0 si deegaan aan la taageerin uu u helo diidmo halkii uu ka heli lahaa UI Cacti ah oo jabay |
 | Kordhinta PHP | `ext-openssl` (waxaa u baahan Cacti 1.2.31); ma jiro `ext-curl` mana jiraan ku-tiirsanaanta waqtiga orodka ee Composer |
 | Qalabyada ikhtiyaarka ah | `ipmitool` ee ku jira pollers-ka ururiya BMCs leh dib-u-noqoshada IPMI oo shidan |

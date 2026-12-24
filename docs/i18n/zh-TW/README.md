@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Cacti 裝置權限會限制每位使用者可存取的資料列與動作；未�
 | 元件 | 目標 |
 |---|---|
 | Cacti | 1.2.31 或更新版本，無須修改核心 |
-| 資料庫 | MariaDB 10.2 或 MySQL 5.7 或更新版本：透過產生欄位上的唯一索引鍵確保每個裝置僅對應一個 BMC |
+| 資料庫 | MariaDB 10.2 或 MySQL 5.7 或更新版本：透過產生欄位上的唯一索引鍵確保每個裝置僅對應一個 BMC。MySQL 需要高於 1.2.31 的 Cacti 版本 |
 | PHP | 8.2 或更新版本；進入點在 8.0 上仍可解析，使不支援的執行環境收到拒絕訊息而非導致 Cacti UI 損毀 |
 | PHP 擴充功能 | `ext-openssl`（Cacti 1.2.31 所需）；無須 `ext-curl`，無 Composer 執行期相依套件 |
 | 選用工具 | 在收集啟用 IPMI 備援之 BMC 的 poller 上需有 `ipmitool` |

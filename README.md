@@ -123,7 +123,7 @@ Out of scope: setting power caps or any other BMC configuration, power control, 
 | Component | Target |
 |---|---|
 | Cacti | 1.2.31 or later, no core patches |
-| Database | MariaDB 10.2 or MySQL 5.7 or later: one BMC per device is held by a unique key on a generated column |
+| Database | MariaDB 10.2 or MySQL 5.7 or later: one BMC per device is held by a unique key on a generated column. MySQL needs a Cacti release newer than 1.2.31 |
 | PHP | 8.2 or later; entry points stay parseable on 8.0 so an unsupported runtime gets a refusal instead of a broken Cacti UI |
 | PHP extensions | `ext-openssl` (required by Cacti 1.2.31); no `ext-curl` and no Composer runtime dependencies |
 | Optional tools | `ipmitool` on pollers that collect BMCs with IPMI fallback enabled |

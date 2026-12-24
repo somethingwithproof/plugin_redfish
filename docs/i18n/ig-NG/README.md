@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Na-abụghị oke: ịtọ oke ike maọbụ nhazi BMC ọ bụla ọzọ, njikw
 | Akụkụ | Ebumnuche |
 |---|---|
 | Cacti | 1.2.31 maọbụ nke ka ọhụrụ, enweghị patches isi |
-| Nchekwa data | MariaDB 10.2 maọbụ MySQL 5.7 maọbụ nke ka ọhụrụ: otu BMC maka ngwaọrụ ọ bụla ka igodo pụrụ iche na kọlụm emepụtara na-ejide |
+| Nchekwa data | MariaDB 10.2 maọbụ MySQL 5.7 maọbụ nke ka ọhụrụ: otu BMC maka ngwaọrụ ọ bụla ka igodo pụrụ iche na kọlụm emepụtara na-ejide. MySQL chọrọ ụdị Cacti dị ọhụrụ karịa 1.2.31 |
 | PHP | 8.2 maọbụ nke ka ọhụrụ; ebe nbanye na-anọgide na-atụgharị na 8.0 ka runtime a na-akwadoghị wee nata njụ kama imebi UI Cacti |
 | Mgbatị PHP | `ext-openssl` (chọrọ site na Cacti 1.2.31); enweghị `ext-curl` na enweghị ndabere oge ọrụ Composer |
 | Ngwaọrụ nhọrọ | `ipmitool` na pollers na-anakọta BMCs nwere ndabere IPMI agbanyere |
