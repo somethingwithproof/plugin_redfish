@@ -34,7 +34,13 @@ git -C "$repo" archive --format=tar --output="$work/release.tar" HEAD
 tar -xf "$work/release.tar" -C "$work/release"
 [ -f "$work/release/setup.php" ] || { echo "FAIL the archive has no setup.php" >&2; exit 1; }
 
-# gitleaks:allow comments in shipped files are not honoured.
+# Nothing may excuse a finding: no allow comment, ignore file, or other
+# configuration. gitleaks itself skips some types, such as images and lock
+# files, so a key in one of those is not found.
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+excuses=$(find "$work/release" -name '.gitleaks*')
+[ -z "$excuses" ] || { echo "FAIL the archive holds a gitleaks configuration: $excuses" >&2; exit 1; }
+
 scan() {
 	(cd "$work" && gitleaks dir "$1" --redact --no-banner --verbose --ignore-gitleaks-allow --exit-code 9)
 }
