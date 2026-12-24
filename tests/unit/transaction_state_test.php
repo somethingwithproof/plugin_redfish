@@ -3,8 +3,8 @@
  * SPDX-FileCopyrightText: 2026 Thomas Vincent <thomasvincent@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * This file is part of plugin_pfs, a plugin for Cacti.
- * https://github.com/somethingwithproof/plugin_pfs
+ * This file is part of plugin_redfish, a plugin for Cacti.
+ * https://github.com/somethingwithproof/plugin_redfish
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the Free
