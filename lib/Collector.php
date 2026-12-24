@@ -294,6 +294,12 @@ final class Collector {
 			// session path; delete that session, and only that one. A login
 			// whose response was lost left no path, so its session cannot
 			// be told apart from others and is left to the BMC's timeout.
+			// A BMC that reuses session ids can give this run's login the path
+			// of the old one, which then no longer exists.
+			if ($staleUri !== '' && $staleUri === $client->session()?->path) {
+				$staleUri = '';
+			}
+
 			if ($staleUri !== '') {
 				if ($client->guard()->isSessionMember($staleUri)) {
 					$client->guard()->grantDelete($staleUri);

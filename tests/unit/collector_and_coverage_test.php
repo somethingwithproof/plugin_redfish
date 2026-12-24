@@ -185,6 +185,27 @@ it('collects end-to-end with Collector using FixtureTransport, handling session 
 	@unlink($keyFile);
 });
 
+it('keeps its own session when the BMC gives it the path of a leftover one', function () {
+	[$collector, $transport, $keyFile] = redfish_fixture_collector();
+	$bmc  = new Bmc(1, 'idrac-01', '192.0.2.10', 443, 1, 10, 1, TlsMode::System, '', '', true, AdminState::Enabled, false);
+	$path = '/redfish/v1/SessionService/Sessions/1';
+
+	// The BMC no longer has the old session, and numbers the new one alike.
+	$transport->sessions = [];
+
+	try {
+		$collector->collect($bmc, new BmcHealth(1, sessionUri: $path));
+		$log = $transport->log();
+
+		// Closed once, after every reading.
+		expect(array_keys($log, 'DELETE ' . $path, true))->toBe([count($log) - 1])
+			->and(count($log))->toBeGreaterThan(5)
+			->and($transport->sessions)->toBe([]);
+	} finally {
+		@unlink($keyFile);
+	}
+});
+
 /** Cache the plan and return only the member and reading writes from this poll. */
 function redfish_poll_fixture(Collector $collector, FixedClock $clock): array {
 	$GLOBALS['__redfish_db_exec'] = [];
