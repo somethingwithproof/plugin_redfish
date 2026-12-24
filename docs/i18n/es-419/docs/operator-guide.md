@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: e450719d0c882f97ddb50e2148455946bfbb9df13a3e1d490543cfebb59df3bf -->
+<!-- Source: docs/operator-guide.md; SHA256: 7ae20c5ec83fef94a94227e0968e7283c17cbfa4fe443f8fafe7dac54f6dc542 -->
 
 <a id="redfish-operator-guide"></a>
 # Guía del operador de Redfish
@@ -65,7 +65,7 @@ Para un ensayo de recuperación, cree una instancia aislada con la misma versió
 
 Instale la clave correspondiente en la ruta configurada, conservando propietario y permisos restrictivos. Antes de contactar con cualquier BMC, use una comprobación PHP temporal solo para administradores que llame a `CredentialStore::resolve()` para una credencial restaurada. Descarte inmediatamente la contraseña devuelta y registre solo éxito o fallo; no imprima ni registre el secreto. No existe una acción de interfaz para esta comprobación exclusiva de credenciales. Registre después un BMC de pruebas dedicado y accesible desde la instancia aislada con credenciales exclusivas de prueba. Mantenga desactivadas e inaccesibles las direcciones BMC de producción; no envíe credenciales productivas al simulador. Registre por separado el resultado de credenciales y la recopilación del BMC de prueba. Confirme que la recopilación termina, que la página de estado indica una lectura actual y que un gráfico restaurado conserva su historial.
 
-Repita después sin la clave disponible: la recopilación debe fallar de forma cerrada, las páginas Cacti deben seguir disponibles y la página de estado debe indicar el fallo de credenciales. Registre versiones de Cacti, PHP, base de datos y complemento, y los resultados; no incluya claves ni contraseñas. Esto es un procedimiento, no un ensayo de recuperación ya realizado.
+Repita después sin la clave disponible: la recopilación debe fallar de forma cerrada, las páginas Cacti deben seguir disponibles y la página de estado debe indicar el fallo de credenciales. Registre versiones de Cacti, PHP, base de datos y complemento, y los resultados; no incluya claves ni contraseñas. CI realiza un ensayo con un BMC simulado en un Cacti desechable (`tests/bin/restore-replay.sh`): restauración, clave ausente, otra clave y la clave correcta. No sustituye un ensayo en su propio entorno.
 
 Si la clave falta, no puede leerse o es inválida, la recopilación falla de forma cerrada; no la sustituya por otra esperando que las credenciales existentes funcionen. Restaure la clave correcta o ingrese de nuevo las credenciales. Si un BMC no está disponible, se conservan las lecturas en caché y se marcan obsoletas; pasan a desconocidas en vez de cero. Revise página de estado, registros del sondeador, DNS, conectividad de gestión, acceso de cuenta y confianza de certificados. No desactive globalmente TLS para sortear un problema de certificado.
 
