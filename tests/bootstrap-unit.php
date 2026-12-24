@@ -99,7 +99,12 @@ function redfish_test_rows(string $sql): mixed {
 
 if (!function_exists('db_execute_prepared')) {
 	function db_execute_prepared($sql, $params = [], $log = true, $db_conn = false, $log_function = null) {
-		$GLOBALS['__redfish_db_exec'][] = ['sql' => $sql, 'params' => $params];
+		$GLOBALS['__redfish_db_log'] = $log;
+
+		// The savepoint that marks a transaction is not one of its statements.
+		if (!str_contains($sql, 'SAVEPOINT plugin_redfish_tx')) {
+			$GLOBALS['__redfish_db_exec'][] = ['sql' => $sql, 'params' => $params];
+		}
 
 		if (str_starts_with($sql, 'SAVEPOINT ')) {
 			$GLOBALS['__redfish_savepoint'] = true;
@@ -148,6 +153,18 @@ if (!function_exists('db_fetch_row_prepared')) {
 // does on a deadlock, so RELEASE SAVEPOINT then fails.
 $GLOBALS['__redfish_end_tx']    = [];
 $GLOBALS['__redfish_savepoint'] = false;
+
+if (!function_exists('db_check_reconnect')) {
+	function db_check_reconnect($db_conn = false, $log = true) {
+		return true;
+	}
+}
+
+if (!function_exists('db_error')) {
+	function db_error() {
+		return 'DB Exec Failed!, Error 1213: Deadlock found';
+	}
+}
 
 if (!function_exists('db_begin_transaction')) {
 	function db_begin_transaction($db_conn = false) {

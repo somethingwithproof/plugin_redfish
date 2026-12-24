@@ -133,14 +133,14 @@ final class RackRepository {
 	 * @return bool
 	 */
 	public function delete(int $id, int $userId): bool {
-		if ($this->find($id) === null || !db_begin_transaction($this->connection)) {
+		if ($this->find($id) === null || !TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
-		$ok = db_execute_prepared('DELETE FROM plugin_redfish_rack_member WHERE rack_id = ?', [$id], true, $this->connection)
-			&& db_execute_prepared('DELETE FROM plugin_redfish_rack WHERE id = ?', [$id], true, $this->connection);
+		$ok = TransactionStateRepository::write('DELETE FROM plugin_redfish_rack_member WHERE rack_id = ?', [$id], $this->connection)
+			&& TransactionStateRepository::write('DELETE FROM plugin_redfish_rack WHERE id = ?', [$id], $this->connection);
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
+		if (!$ok || !TransactionStateRepository::commit($this->connection)) {
 			TransactionStateRepository::rollback($this->connection);
 
 			return false;

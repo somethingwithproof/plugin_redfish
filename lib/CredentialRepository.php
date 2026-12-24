@@ -122,15 +122,15 @@ final class CredentialRepository {
 	 * Store a new vault entry and raise the revision in one transaction.
 	 */
 	public function storeSecret(int $credentialId, string $purpose, VaultEntry $entry, int $userId): bool {
-		if (!db_begin_transaction($this->connection)) {
+		if (!TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
-		$ok = db_execute_prepared('REPLACE INTO plugin_redfish_secret (credential_id, purpose, nonce, ciphertext, tag, key_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [$credentialId, $purpose, $entry->nonce, $entry->ciphertext, $entry->tag, $entry->keyId, $this->clock->now()], true, $this->connection)
-			&& db_execute_prepared('UPDATE plugin_redfish_credential SET revision = revision + 1, updated_at = ? WHERE id = ?', [$this->clock->now(), $credentialId], true, $this->connection)
+		$ok = TransactionStateRepository::write('REPLACE INTO plugin_redfish_secret (credential_id, purpose, nonce, ciphertext, tag, key_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [$credentialId, $purpose, $entry->nonce, $entry->ciphertext, $entry->tag, $entry->keyId, $this->clock->now()], $this->connection)
+			&& TransactionStateRepository::write('UPDATE plugin_redfish_credential SET revision = revision + 1, updated_at = ? WHERE id = ?', [$this->clock->now(), $credentialId], $this->connection)
 			&& db_affected_rows($this->connection) === 1;
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
+		if (!$ok || !TransactionStateRepository::commit($this->connection)) {
 			TransactionStateRepository::rollback($this->connection);
 
 			return false;
@@ -181,15 +181,15 @@ final class CredentialRepository {
 	 * @return bool
 	 */
 	public function delete(int $id, int $userId): bool {
-		if ($this->find($id) === null || $this->usage($id) > 0 || !db_begin_transaction($this->connection)) {
+		if ($this->find($id) === null || $this->usage($id) > 0 || !TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
-		$ok = db_execute_prepared('DELETE FROM plugin_redfish_secret WHERE credential_id = ?', [$id], true, $this->connection)
-			&& db_execute_prepared('DELETE FROM plugin_redfish_credential WHERE id = ? AND NOT EXISTS (SELECT 1 FROM plugin_redfish_bmc WHERE credential_id = ?)', [$id, $id], true, $this->connection)
+		$ok = TransactionStateRepository::write('DELETE FROM plugin_redfish_secret WHERE credential_id = ?', [$id], $this->connection)
+			&& TransactionStateRepository::write('DELETE FROM plugin_redfish_credential WHERE id = ? AND NOT EXISTS (SELECT 1 FROM plugin_redfish_bmc WHERE credential_id = ?)', [$id, $id], $this->connection)
 			&& db_affected_rows($this->connection) === 1;
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
+		if (!$ok || !TransactionStateRepository::commit($this->connection)) {
 			TransactionStateRepository::rollback($this->connection);
 
 			return false;

@@ -41,14 +41,14 @@ final class ReadingRepository {
 	 * @param bool           $markStale   rediscover on the next run
 	 */
 	public function commit(int $bmcId, string $holder, int $now, BmcHealth $health, ?DiscoveryPlan $plan, ?Observation $observation, bool $complete, bool $markStale): bool {
-		if (!db_begin_transaction($this->connection)) {
+		if (!TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
-		$held = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_redfish_lease WHERE bmc_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$bmcId, $holder, $now], '', true, $this->connection) === 1;
+		$held = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_redfish_lease WHERE bmc_id = ? AND holder = ? AND expires_at >= ? FOR UPDATE', [$bmcId, $holder, $now], '', false, $this->connection) === 1;
 		$ok   = $held && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
+		if (!$ok || !TransactionStateRepository::commit($this->connection)) {
 			TransactionStateRepository::rollback($this->connection);
 
 			return false;
@@ -78,7 +78,7 @@ final class ReadingRepository {
 			return false;
 		}
 
-		if (!db_begin_transaction($this->connection)) {
+		if (!TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
@@ -92,7 +92,7 @@ final class ReadingRepository {
 
 		$ok = $owned && $this->writeResults($bmcId, $now, $health, $plan, $observation, $complete, $markStale);
 
-		if (!$ok || !db_commit_transaction($this->connection)) {
+		if (!$ok || !TransactionStateRepository::commit($this->connection)) {
 			TransactionStateRepository::rollback($this->connection);
 
 			return false;
@@ -117,39 +117,39 @@ final class ReadingRepository {
 		$ok = true;
 
 		if ($plan !== null) {
-			$ok = (bool) db_execute_prepared('REPLACE INTO plugin_redfish_discovery (bmc_id, fingerprint, redfish_version, vendor, product, family, features, sessions_path, generation, chassis, targets, plan, status, stale, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+			$ok = TransactionStateRepository::write('REPLACE INTO plugin_redfish_discovery (bmc_id, fingerprint, redfish_version, vendor, product, family, features, sessions_path, generation, chassis, targets, plan, status, stale, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
 				$bmcId, $plan->fingerprint, $plan->redfishVersion, $plan->vendor, $plan->product, $plan->family, implode(',', $plan->features), $plan->sessionsPath,
 				$plan->generation(), count($plan->chassis), count($plan->targets), $plan->planJson(), 'ok', '', $now,
-			], true, $this->connection);
+			], $this->connection);
 		}
 
 		if ($ok && $markStale) {
-			$ok = (bool) db_execute_prepared("UPDATE plugin_redfish_discovery SET stale = 'on' WHERE bmc_id = ?", [$bmcId], true, $this->connection);
+			$ok = TransactionStateRepository::write("UPDATE plugin_redfish_discovery SET stale = 'on' WHERE bmc_id = ?", [$bmcId], $this->connection);
 		}
 
 		foreach ($ok && $observation !== null ? $observation->members : [] as $member) {
 			// A member seen present stays expected until it is accepted again.
-			$ok = $ok && db_execute_prepared("INSERT INTO plugin_redfish_member (bmc_id, member_key, kind, chassis_id, name, source, presence, expected, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			$ok = $ok && TransactionStateRepository::write("INSERT INTO plugin_redfish_member (bmc_id, member_key, kind, chassis_id, name, source, presence, expected, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON DUPLICATE KEY UPDATE kind = VALUES(kind), chassis_id = VALUES(chassis_id), name = VALUES(name), source = VALUES(source), presence = VALUES(presence), expected = IF(VALUES(presence) = 'present', 'on', expected), last_seen = VALUES(last_seen)", [
 				$bmcId, $member->key, $member->kind, substr($member->chassis, 0, 64), $member->name, $member->source, $member->absent ? 'absent' : 'present', $member->absent ? '' : 'on', $now, $now,
-			], true, $this->connection);
+			], $this->connection);
 		}
 
 		foreach ($ok && $observation !== null ? $observation->readings : [] as $reading) {
-			$ok = $ok && db_execute_prepared('REPLACE INTO plugin_redfish_reading (bmc_id, member_key, metric, value, unit, source, rule, state, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+			$ok = $ok && TransactionStateRepository::write('REPLACE INTO plugin_redfish_reading (bmc_id, member_key, metric, value, unit, source, rule, state, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
 				$bmcId, $reading->member, $reading->metric, $reading->value, $reading->unit, $reading->source, substr($reading->rule, 0, 32), substr($reading->state, 0, 32), $now,
-			], true, $this->connection);
+			], $this->connection);
 		}
 
 		if ($ok && $complete) {
-			$ok = (bool) db_execute_prepared("UPDATE plugin_redfish_member SET presence = 'gone' WHERE bmc_id = ? AND last_seen < ?", [$bmcId, $now], true, $this->connection);
+			$ok = TransactionStateRepository::write("UPDATE plugin_redfish_member SET presence = 'gone' WHERE bmc_id = ? AND last_seen < ?", [$bmcId, $now], $this->connection);
 		}
 
 		if ($ok) {
 			$row     = $health->toRow();
 			$columns = array_keys($row);
 			$update  = implode(', ', array_map(static fn (string $c): string => "$c = VALUES($c)", array_slice($columns, 1)));
-			$ok      = (bool) db_execute_prepared('INSERT INTO plugin_redfish_health (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ") ON DUPLICATE KEY UPDATE $update", array_values($row), true, $this->connection);
+			$ok      = TransactionStateRepository::write('INSERT INTO plugin_redfish_health (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ") ON DUPLICATE KEY UPDATE $update", array_values($row), $this->connection);
 		}
 
 		return $ok;
