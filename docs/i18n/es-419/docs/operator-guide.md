@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: dfe8d67eda4954de8b0adb9a75aa32ca5cd01f2284ce6be07484ecc01bbc596b -->
+<!-- Source: docs/operator-guide.md; SHA256: 138eda374ee94bffb6b341d3811e89d8e77e9b9a8828541d7bfd865e89e9a98f -->
 
 <a id="redfish-operator-guide"></a>
 # Guía del operador de Redfish
@@ -43,6 +43,8 @@ El formulario BMC y la página de estado muestran la recopilación y la antigüe
 En la página BMC, elija **Create Device** para crear un dispositivo Cacti independiente o **Add Graphs** para vincular las consultas a un servidor existente. Revise el plan antes de confirmar. El complemento no sondea el BMC mediante las comprobaciones de disponibilidad de dispositivos Cacti. El creador necesita acceso administrativo Redfish y permiso de gestión de dispositivos Cacti. Un dispositivo nuevo que el creador no pueda ver se revierte.
 
 Tras aprovisionar, use el flujo de creación de gráficos de Cacti para agregar resúmenes y gráficos por miembro. Un miembro ausente o desaparecido se lee como desconocido (`U`); su gráfico e historial RRD se conservan. Después de actualizar firmware o sustituir componentes, ejecute de nuevo **Add Graphs** para reindexar los miembros actuales. Elimine gráficos obsoletos manualmente solo cuando ya no necesite el historial.
+
+Si un ventilador o una fuente de alimentación que antes se leía sigue en la lista del BMC pero ya no responde, el estado del nodo y sus conteos se leen como desconocidos (`U`), salvo que otro componente ya esté al menos tan mal como el último estado conocido. Esto termina cuando el BMC vuelve a responder por el componente o deja de incluirlo en la lista. Hasta entonces, el complemento vuelve a descubrir el BMC en cada lectura, lo que requiere más solicitudes. Lo mismo ocurre cuando Redfish no está disponible y la alternativa IPMI no puede leer un ventilador o una fuente de alimentación conocidos; termina cuando cualquiera de los dos puede leerlo de nuevo. El último estado conocido se guarda en el sondeador que lee el BMC, por lo que falta justo después de mover un BMC a otro sondeador.
 
 <a id="reindex-graphs-for-array-based-readings"></a>
 ### Reindexar los gráficos de lecturas provenientes de arreglos
