@@ -28,9 +28,6 @@ final class BmcRepository {
 	 * Delete attempts constant.
 	 */
 	private const DELETE_ATTEMPTS = 3;
-	/**
-	 * Delete savepoint constant.
-	 */
 
 	/**
 	 * Initialize a new BmcRepository instance.
