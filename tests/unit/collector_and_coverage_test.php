@@ -922,3 +922,32 @@ it('does not store a better health from IPMI when a query that answered before f
 	'the BMC never had supplies' => ['', true],
 	'only fans seen before'      => ['fan', true],
 ]);
+
+it('discovers a BMC again when a trigger is met, and not before', function (int $seconds, int $failures, string $product, bool $expected) {
+	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+
+	try {
+		redfish_poll_fixture($collector, $clock);
+		// The first poll already moved the clock on by 300 seconds.
+		$clock->advance($seconds - 300);
+		$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_health WHERE bmc_id = ?'][0]['failures'] = $failures;
+
+		if ($product !== '') {
+			$transport->resources['/redfish/v1/']['Product'] = $product;
+		}
+
+		redfish_poll_fixture($collector, $clock);
+		$plans = array_filter($GLOBALS['__redfish_db_exec'], static fn (array $call): bool => str_starts_with($call['sql'], 'REPLACE INTO plugin_redfish_discovery'));
+
+		expect(count($plans))->toBe($expected ? 1 : 0);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([
+	'one second before the interval' => [3599, 0, '', false],
+	'the interval has passed'        => [3600, 0, '', true],
+	'two failures in a row'          => [300, 2, '', false],
+	'three failures in a row'        => [300, 3, '', true],
+	'the service root changed'       => [300, 0, 'Another product', true],
+]);
