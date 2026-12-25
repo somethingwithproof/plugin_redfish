@@ -28,10 +28,6 @@ final class BmcRepository {
 	 * Delete attempts constant.
 	 */
 	private const DELETE_ATTEMPTS = 3;
-	/**
-	 * Delete savepoint constant.
-	 */
-	private const DELETE_SAVEPOINT = 'redfish_delete';
 
 	/**
 	 * Initialize a new BmcRepository instance.
@@ -251,17 +247,17 @@ final class BmcRepository {
 	 * @param list<Bmc> $bmcs new BMCs, id 0
 	 */
 	public function import(array $bmcs, int $userId): bool {
-		if (!db_begin_transaction($this->connection)) {
+		if (!TransactionStateRepository::begin($this->connection)) {
 			return false;
 		}
 
 		$ids = [];
 
 		foreach ($bmcs as $bmc) {
-			$id = $this->write($bmc, null);
+			$id = $this->write($bmc, null, true);
 
 			if ($id === 0) {
-				db_rollback_transaction($this->connection);
+				TransactionStateRepository::rollback($this->connection);
 
 				return false;
 			}
@@ -269,8 +265,8 @@ final class BmcRepository {
 			$ids[$id] = $bmc;
 		}
 
-		if (!db_commit_transaction($this->connection)) {
-			db_rollback_transaction($this->connection);
+		if (!TransactionStateRepository::commit($this->connection)) {
+			TransactionStateRepository::rollback($this->connection);
 
 			return false;
 		}
@@ -306,35 +302,27 @@ final class BmcRepository {
 		$statements[] = ['DELETE FROM plugin_redfish_bmc WHERE id = ?', [$id]];
 
 		for ($attempt = 0; $attempt < self::DELETE_ATTEMPTS; $attempt++) {
-			if (!db_begin_transaction($this->connection)) {
-				return false;
-			}
-
-			if (!db_execute_prepared('SAVEPOINT ' . self::DELETE_SAVEPOINT, [], true, $this->connection)) {
-				db_rollback_transaction($this->connection);
-
+			if (!TransactionStateRepository::begin($this->connection)) {
 				return false;
 			}
 
 			$intact = true;
 
 			foreach ($statements as [$sql, $params]) {
-				if (!db_execute_prepared($sql, $params, true, $this->connection) || !$this->inTransaction()) {
+				if (!TransactionStateRepository::write($sql, $params, $this->connection) || !TransactionStateRepository::held($this->connection)) {
 					$intact = false;
 
 					break;
 				}
 			}
 
-			if ($intact && db_commit_transaction($this->connection)) {
+			if ($intact && TransactionStateRepository::commit($this->connection)) {
 				$this->audit($id, $userId, 'delete', []);
 
 				return true;
 			}
 
-			if ($this->inTransaction()) {
-				db_rollback_transaction($this->connection);
-			}
+			TransactionStateRepository::rollback($this->connection);
 		}
 
 		return false;
@@ -414,7 +402,7 @@ final class BmcRepository {
 	 * @param Bmc|null $before
 	 * @return int
 	 */
-	private function write(Bmc $bmc, ?Bmc $before): int {
+	private function write(Bmc $bmc, ?Bmc $before, bool $inTransaction = false): int {
 		$row = $bmc->toRow();
 		$now = $this->clock->now();
 
@@ -426,7 +414,9 @@ final class BmcRepository {
 
 		if ($before === null) {
 			$columns = array_keys($row);
-			$ok      = db_execute_prepared('INSERT INTO plugin_redfish_bmc (' . implode(', ', $columns) . ', created_at, updated_at) VALUES (' . implode(', ', array_fill(0, count($columns) + 2, '?')) . ')', array_merge(array_values($row), [$now, $now]), true, $this->connection);
+			$sql     = 'INSERT INTO plugin_redfish_bmc (' . implode(', ', $columns) . ', created_at, updated_at) VALUES (' . implode(', ', array_fill(0, count($columns) + 2, '?')) . ')';
+			$params  = array_merge(array_values($row), [$now, $now]);
+			$ok      = $inTransaction ? TransactionStateRepository::write($sql, $params, $this->connection) : db_execute_prepared($sql, $params, true, $this->connection);
 
 			return $ok ? (int) db_fetch_insert_id($this->connection) : 0;
 		}
@@ -469,20 +459,6 @@ final class BmcRepository {
 		if ($before !== null && ($before->address !== $bmc->address || $before->port !== $bmc->port || $before->tlsMode !== $bmc->tlsMode || $before->pin !== $bmc->pin || $before->caFile !== $bmc->caFile)) {
 			db_execute_prepared("UPDATE plugin_redfish_discovery SET stale = 'on' WHERE bmc_id = ?", [$id], true, $this->connection);
 		}
-	}
-
-	/**
-	 * Whether the transaction begun by delete() is still open. A savepoint
-	 * lives only as long as its transaction, so releasing it succeeds only
-	 * while the transaction does, and it is set again for the next check.
-	 * This works on MariaDB and MySQL alike; @@in_transaction is MariaDB only.
-	 */
-	private function inTransaction(): bool {
-		if (!db_execute_prepared('RELEASE SAVEPOINT ' . self::DELETE_SAVEPOINT, [], false, $this->connection)) {
-			return false;
-		}
-
-		return (bool) db_execute_prepared('SAVEPOINT ' . self::DELETE_SAVEPOINT, [], true, $this->connection);
 	}
 
 	/**

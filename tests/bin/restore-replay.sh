@@ -37,6 +37,11 @@ DUMP=$(command -v mariadb-dump || command -v mysqldump) || exit 2
 CLIENT=$(command -v mariadb || command -v mysql) || exit 2
 REDFISH_RESTORE_DIR=$(mktemp -d) || exit 2
 export REDFISH_RESTORE_DIR
+trap 'find "$REDFISH_RESTORE_DIR" -delete' EXIT
+trap 'exit 1' HUP INT TERM
+# The fake BMC keeps its certificates in the temporary directory.
+export TMPDIR="$REDFISH_RESTORE_DIR"
+ROOT=$(pwd -P)
 fail=0
 
 flow() {
@@ -48,7 +53,7 @@ sql() {
 }
 
 # The poller starts jobs in the background; they must not write during the
-# backup or after the restore.
+# backup or after the restore. Another Cacti on the host is left out of it.
 poll() {
 	# RRDtool refuses a second update in the same second.
 	sleep 1
@@ -57,7 +62,7 @@ poll() {
 		busy=0
 		for f in /proc/[0-9]*/cmdline; do
 			case $(tr '\0' ' ' 2> /dev/null < "$f") in
-				*poller_*.php* | *cmd.php* | *script_server.php*) busy=1 ;;
+				*" $ROOT"/*poller_*.php* | *" $ROOT"/cmd.php* | *" $ROOT"/script_server.php*) busy=1 ;;
 			esac
 		done
 		[ "$busy" -eq 0 ] && return 0
@@ -95,6 +100,5 @@ flow full
 sql "$DB" -e "DROP TRIGGER redfish_fixture_full"
 flow recovered
 
-find "$REDFISH_RESTORE_DIR" -delete
 echo "restore replay fail=$fail"
 exit "$fail"
