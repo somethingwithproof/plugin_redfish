@@ -125,7 +125,7 @@ final class Discoverer {
 			throw new ClientError(FailureClass::NoChassis);
 		}
 
-		if ($previous !== null && $previous->fingerprint === ServiceRoot::fingerprint($root)) {
+		if ($previous !== null) {
 			$targets = $this->keepUnreadable($previous->targets, $targets);
 		}
 
@@ -222,6 +222,10 @@ final class Discoverer {
 
 			$fans = $this->optional($this->follow(Link::of($thermal[1], 'Fans')));
 
+			if ($fans !== null && !is_array($fans[1]['Members'] ?? null)) {
+				$this->unreadable[] = $fans[0];
+			}
+
 			foreach (!is_array($fans[1]['Members'] ?? null) ? [] : $this->members($fans[0], $fans[1], self::MAX_FANS) as $fanPath) {
 				$fan = $this->optional($fanPath);
 
@@ -240,6 +244,10 @@ final class Discoverer {
 
 		if ($power !== null) {
 			$supplies = $this->optional($this->follow(Link::of($power[1], 'PowerSupplies')));
+
+			if ($supplies !== null && !is_array($supplies[1]['Members'] ?? null)) {
+				$this->unreadable[] = $supplies[0];
+			}
 
 			foreach (!is_array($supplies[1]['Members'] ?? null) ? [] : $this->members($supplies[0], $supplies[1], self::MAX_PSUS) as $psuPath) {
 				$psu = $this->optional($psuPath);
@@ -376,7 +384,16 @@ final class Discoverer {
 		}
 
 		try {
-			return [$path, $this->client->get($path)];
+			$resource = $this->client->get($path);
+
+			// {} says nothing about what the BMC has.
+			if ($resource === []) {
+				$this->unreadable[] = $path;
+
+				return null;
+			}
+
+			return [$path, $resource];
 		} catch (ClientError $e) {
 			if (in_array($e->class, [FailureClass::NotFound, FailureClass::Malformed, FailureClass::JsonDepth, FailureClass::UnexpectedStatus, FailureClass::RedirectRefused], true)) {
 				$this->unreadable[] = $path;
