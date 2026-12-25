@@ -53,7 +53,8 @@ final class IpmiClient {
 	 * Collect all read-only IPMI datasets for one BMC and normalize them into
 	 * the standard Observation model. Node values are left to the caller.
 	 *
-	 * @param ?list<string> $failed set to the member kinds whose query failed
+	 * @param ?list<string>    $failed set to the member kinds whose query failed
+	 * @param-out list<string> $failed
 	 * @throws ClientError
 	 */
 	public function collect(Bmc $bmc, string $username, Secret $password, Redactor $redactor, ?array &$failed = null): Observation {
@@ -75,7 +76,8 @@ final class IpmiClient {
 	/**
 	 * Execute a single allowlisted read-only IPMI operation.
 	 *
-	 * @param ?bool $answered set to whether the command succeeded
+	 * @param ?bool    $answered set to whether the command succeeded
+	 * @param-out bool $answered
 	 * @throws ClientError
 	 */
 	public function runOperation(Bmc $bmc, string $username, Secret $password, string $operation, Redactor $redactor, bool $optional = false, ?bool &$answered = null): string {

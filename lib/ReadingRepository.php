@@ -181,9 +181,9 @@ final class ReadingRepository {
 	 * The last stored node health, however old, or null when it is unknown.
 	 */
 	public function nodeHealth(int $bmcId): ?float {
-		$value = db_fetch_cell_prepared("SELECT value FROM plugin_redfish_reading WHERE bmc_id = ? AND member_key = ? AND metric = 'health_code'", [$bmcId, Member::NODE], '', true, $this->connection);
+		$rows = Row::rows(db_fetch_assoc_prepared("SELECT value FROM plugin_redfish_reading WHERE bmc_id = ? AND member_key = ? AND metric = 'health_code'", [$bmcId, Member::NODE], true, $this->connection));
 
-		return is_numeric($value) ? (float) $value : null;
+		return $rows === [] ? null : Row::float($rows[0], 'value');
 	}
 
 	/**
