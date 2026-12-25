@@ -841,6 +841,34 @@ it('keeps the health unknown while a known member is listed but cannot be read',
 	'the supply was removed' => [new HttpResponse(404, [], '{}'), false],
 ]);
 
+it('stores the health when only the power readings of a supply are missing', function (bool $stops) {
+	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$supply  = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.1';
+	$members = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies';
+
+	try {
+		// One healthy supply, so its metrics are the last thing read.
+		$transport->resources[$members]['Members'] = [['@odata.id' => $supply]];
+		$first = redfish_poll_fixture($collector, $clock)['node'];
+		expect($first['health_code'])->toBe(1.0);
+
+		if ($stops) {
+			$transport->override[$supply . '/Metrics'] = new HttpResponse(503, [], '{}');
+		} else {
+			// The link moves, and the new one stops the discovery it causes.
+			$transport->resources[$supply]['Metrics'] = ['@odata.id' => $supply . '/NewMetrics'];
+			$transport->override[$supply . '/NewMetrics'] = new HttpResponse(503, [], '{}');
+		}
+
+		$node = redfish_poll_fixture($collector, $clock)['node'];
+		expect($node['health_code'] ?? null)->toBe(1.0)
+			->and($node['members_degraded'] ?? null)->toBe($first['members_degraded']);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['the read stops at them' => true, 'their link moved' => false]);
+
 it('still reads the supplies it knows when their list cannot be read', function (string $path, HttpResponse $answer, string $product) {
 	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
 	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';

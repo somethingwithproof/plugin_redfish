@@ -328,7 +328,7 @@ final class Collector {
 			if ($rediscover && $newPlan === null && $stop === null) {
 				// Discovery can time out on a replacement's Metrics link.
 				// Save the independent node readings before probing it.
-				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, true, $this->readings->nodeHealth($bmc->id)));
+				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 				$plan = $newPlan = $discoverer->discover($root, $plan);
 				[$retry, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 				$retry->retainPsuInvalidations($obs, $complete);
@@ -448,7 +448,7 @@ final class Collector {
 		$psuMetrics = [];
 		$psuCounts  = $plan->psuKeyCounts();
 
-		foreach ($plan->targets as $target) {
+		foreach ($plan->targets as $i => $target) {
 			if ($target->kind === Target::PSU) {
 				$key = Member::key($target->chassis, 'psu', $target->member);
 
@@ -499,7 +499,9 @@ final class Collector {
 				$complete = false;
 
 				if (in_array($e->class, self::STOP, true)) {
-					return [$obs, $rediscover, false, $e, true];
+					$left = array_filter(array_slice($plan->targets, $i), self::holdsMembers(...));
+
+					return [$obs, $rediscover, false, $e, $unread || $left !== []];
 				}
 
 				// Gone, unreadable, or redirected away: the plan is out of date.
