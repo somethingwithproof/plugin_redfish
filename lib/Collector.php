@@ -318,7 +318,7 @@ final class Collector {
 
 			if ($plan === null || $stored['stale'] || $plan->fingerprint !== ServiceRoot::fingerprint($root)
 				|| $started - $stored['discovered_at'] >= $this->settings->discoverInterval || $previous->failures >= self::REDISCOVER_AFTER_FAILURES) {
-				$plan = $newPlan = $discoverer->discover($root);
+				$plan = $newPlan = $discoverer->discover($root, $plan);
 			}
 
 			[$obs, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
@@ -328,15 +328,15 @@ final class Collector {
 			if ($rediscover && $newPlan === null && $stop === null) {
 				// Discovery can time out on a replacement's Metrics link.
 				// Save the independent node readings before probing it.
-				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, true));
-				$plan = $newPlan = $discoverer->discover($root);
+				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, true, $this->readings->nodeHealth($bmc->id)));
+				$plan = $newPlan = $discoverer->discover($root, $plan);
 				[$retry, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 				$retry->retainPsuInvalidations($obs, $complete);
 				$obs = $retry;
 			}
 
 			$markStale = $rediscover;
-			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread));
+			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 
 			if ($stop !== null) {
 				throw $stop;
@@ -366,10 +366,14 @@ final class Collector {
 		// and Redfish is unavailable (never on rejected credentials or refused addresses).
 		if ($failure !== null && $bmc->ipmiFallback && $this->ipmi !== null && self::ipmiFallbackEligible($failure)) {
 			try {
-				$obs        = $this->ipmi->collect($bmc, $credential->username, $password, $redactor);
+				$obs        = $this->ipmi->collect($bmc, $credential->username, $password, $redactor, $failed);
+				// Many BMCs never answer the optional queries. A failed one
+				// only hides members when an earlier answer had some.
+				$unread     = array_intersect($failed, $this->readings->ipmiKinds($bmc->id)) !== [];
+				$obs->merge(Normalizer::node($obs, IpmiNormalizer::CHASSIS_ID, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 				$failure    = null;
 				$retryAfter = 0;
-				$complete   = true;
+				$complete   = !$unread;
 				$authMode   = 'ipmi_lanplus';
 				$generation = 'ipmi';
 			} catch (ClientError $ipmiError) {
@@ -423,6 +427,14 @@ final class Collector {
 			FailureClass::OperationRefused,
 			FailureClass::Deadline,
 		], true);
+	}
+
+	/**
+	 * Whether members come from this target. The others hold readings of a
+	 * supply or a chassis, and no health.
+	 */
+	private static function holdsMembers(Target $target): bool {
+		return !in_array($target->kind, [Target::PSU_METRICS, Target::ENVIRONMENT], true);
 	}
 
 	/**
@@ -492,8 +504,7 @@ final class Collector {
 
 				// Gone, unreadable, or redirected away: the plan is out of date.
 				$rediscover = true;
-				// Supply metrics hold power readings, not a member's health.
-				$unread = $unread || $target->kind !== Target::PSU_METRICS;
+				$unread     = $unread || self::holdsMembers($target);
 
 				continue;
 			}
@@ -501,7 +512,7 @@ final class Collector {
 			if (($target->id !== '' && ($resource['Id'] ?? null) !== $target->id) || ($target->type !== '' && ServiceRoot::type($resource) !== $target->type)) {
 				$complete   = false;
 				$rediscover = true;
-				$unread     = $unread || $target->kind !== Target::PSU_METRICS;
+				$unread     = $unread || self::holdsMembers($target);
 
 				continue;
 			}

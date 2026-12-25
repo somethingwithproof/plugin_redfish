@@ -202,11 +202,11 @@ final class Normalizer {
 	 * not from a subsystem rollup, with absent and unknown members counted.
 	 *
 	 * A read with $unread members has not seen everything, and one of them
-	 * may be worse. Its health is stored only when it is already
-	 * critical, and its counts not at all; the last complete values keep
-	 * their age and become U.
+	 * may be worse. Its health is stored only when it is a warning or worse
+	 * and no better than $stored, the last stored health, and its counts not
+	 * at all; the last complete values keep their age and become U.
 	 */
-	public static function node(Observation $all, string $primary, bool $unread = false): Observation {
+	public static function node(Observation $all, string $primary, bool $unread = false, ?float $stored = null): Observation {
 		$node = new Observation();
 		$node->member(new Member(Member::NODE, 'node', '', 'node', Reading::SOURCE_NODE));
 
@@ -248,7 +248,7 @@ final class Normalizer {
 			}
 		}
 
-		if ($unread && $worst !== 2) {
+		if ($unread && ($worst ?? 0) < max(1.0, $stored ?? 0.0)) {
 			return $node;
 		}
 
