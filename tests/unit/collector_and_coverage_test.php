@@ -313,7 +313,8 @@ it('retains a confirmed PSU absence unless a successful retry replaces it', func
 		expect($rows[$slot]['presence'])->toBe($recovers ? 'present' : 'absent')
 			->and($rows[$slot]['psu_input_watts'])->toBe($recovers ? 160.0 : null)
 			->and($rows[$slot]['psu_output_watts'])->toBe($recovers ? 145.0 : null)
-			->and($rows['node']['members_absent'])->toBe($initial['node']['members_absent'] + ($recovers ? 0 : 1));
+			// The failed retry did not see every member, so it stores no count.
+			->and($rows['node']['members_absent'] ?? null)->toBe($recovers ? $initial['node']['members_absent'] : null);
 	} finally {
 		@unlink($keyFile);
 	}
@@ -339,7 +340,7 @@ it('preserves a confirmed temperature sensor absence across an incomplete retry'
 		$cached  = ($partial[$sensor] ?? []) + $initial[$sensor];
 		expect($cached['presence'])->toBe('absent')
 			->and($cached['health_code'])->toBeNull()
-			->and($partial['node']['members_absent'])->toBe($initial['node']['members_absent'] + 1);
+			->and($partial['node'])->not->toHaveKey('members_absent');
 
 		$transport->resources[$thermal]['Temperatures'][1]['Status'] = ['State' => 'Enabled', 'Health' => 'OK'];
 		$transport->resources[$thermal]['Temperatures'][1]['ReadingCelsius'] = 0;
@@ -724,4 +725,73 @@ it('exercises Schema full migration v0 through v3 including v2 host_owner dedupl
 	$schema = new Schema(false);
 	expect($schema->migrate(3))->toBeTrue()
 		->and($GLOBALS['__redfish_created_tables'])->toContain('plugin_redfish_bmc', 'plugin_redfish_rack', 'plugin_redfish_rack_member');
+});
+
+/**
+ * Node readings stored by one run of the Dell fixture, whose second supply
+ * is critical, with $fails answering 503 once discovery is done.
+ *
+ * @return array<string, ?float>
+ */
+function redfish_node_after_cut(string $fails): array {
+	[$collector, $transport] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+
+	if ($fails !== '') {
+		$transport->sequence[$fails] = [null, new HttpResponse(503, [], '{}')];
+	}
+
+	$GLOBALS['__redfish_db_exec'] = [];
+	$collector->run(1, 240, true);
+	$node = [];
+
+	foreach ($GLOBALS['__redfish_db_exec'] as $call) {
+		if (str_starts_with($call['sql'], 'REPLACE INTO plugin_redfish_reading') && $call['params'][1] === 'node') {
+			$node[$call['params'][2]] = $call['params'][3];
+		}
+	}
+
+	return $node;
+}
+
+it('does not store node health or counts from a read that was cut short', function () {
+	// Every resource read after discovery had already read it once.
+	[$collector, $transport] = redfish_fixture_collector();
+	$collector->run(1, 240, true);
+	$reads = array_count_values(array_filter($transport->log(), static fn (string $r): bool => str_starts_with($r, 'GET ')));
+	$paths = array_map(static fn (string $r): string => substr($r, 4), array_keys(array_filter($reads, static fn (int $n): bool => $n > 1)));
+	$whole = redfish_node_after_cut('');
+
+	expect($whole['health_code'])->toBe(2.0)
+		->and($whole)->toHaveKeys(['members_absent', 'members_unknown', 'members_degraded']);
+
+	$cut = 0;
+
+	foreach ($paths as $path) {
+		$node = redfish_node_after_cut($path);
+
+		// Unknown is allowed, but never better than the whole read showed.
+		expect($node['health_code'] ?? 2.0)->toBe(2.0, $path);
+
+		if (!isset($node['members_degraded'])) {
+			$cut++;
+			expect($node)->not->toHaveKeys(['members_absent'], $path);
+		}
+	}
+
+	expect($cut)->toBeGreaterThan(3);
+});
+
+it('keeps a critical node critical when the read is cut short after it was seen', function () {
+	$obs = new \Somethingwithproof\Redfish\Observation();
+
+	foreach ([['psu1', 2.0], ['fan1', 0.0]] as [$key, $code]) {
+		$obs->member(new \Somethingwithproof\Redfish\Member($key, 'psu', 'c', $key, 'test'));
+		$obs->add(new \Somethingwithproof\Redfish\Reading($key, 'health_code', $code, '', 'test', 'test'));
+	}
+
+	$node = \Somethingwithproof\Redfish\Normalizer::node($obs, '', true);
+
+	expect($node->find('node', 'health_code')?->value)->toBe(2.0)
+		->and($node->find('node', 'members_degraded'))->toBeNull();
 });

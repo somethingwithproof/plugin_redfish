@@ -200,8 +200,13 @@ final class Normalizer {
 	 * system with a power source, lowest Id first; with none they are U.
 	 * Node health is the worst known member health, built from members and
 	 * not from a subsystem rollup, with absent and unknown members counted.
+	 *
+	 * A read that was cut short has not seen every member, and one of the
+	 * others may be worse. Its health is stored only when it is already
+	 * critical, and its counts not at all; the last complete values keep
+	 * their age and become U.
 	 */
-	public static function node(Observation $all, string $primary): Observation {
+	public static function node(Observation $all, string $primary, bool $cutShort = false): Observation {
 		$node = new Observation();
 		$node->member(new Member(Member::NODE, 'node', '', 'node', Reading::SOURCE_NODE));
 
@@ -243,7 +248,15 @@ final class Normalizer {
 			}
 		}
 
+		if ($cutShort && $worst !== 2) {
+			return $node;
+		}
+
 		$node->add(new Reading(Member::NODE, 'health_code', $worst === null ? null : (float) $worst, '', Reading::SOURCE_NODE, 'node.worst_member'));
+
+		if ($cutShort) {
+			return $node;
+		}
 
 		foreach (['members_absent' => $absent, 'members_unknown' => $unknown, 'members_degraded' => $degraded] as $metric => $count) {
 			$node->add(new Reading(Member::NODE, $metric, (float) $count, '', Reading::SOURCE_NODE, 'node.count'));

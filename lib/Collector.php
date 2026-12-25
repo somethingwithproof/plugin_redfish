@@ -328,7 +328,7 @@ final class Collector {
 			if ($rediscover && $newPlan === null && $stop === null) {
 				// Discovery can time out on a replacement's Metrics link.
 				// Save the independent node readings before probing it.
-				$obs->merge(Normalizer::node($obs, $plan->primaryChassis));
+				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, true));
 				$plan = $newPlan = $discoverer->discover($root);
 				[$retry, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 				$retry->retainPsuInvalidations($obs, $complete);
@@ -336,7 +336,7 @@ final class Collector {
 			}
 
 			$markStale = $rediscover;
-			$obs->merge(Normalizer::node($obs, $plan->primaryChassis));
+			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $stop !== null));
 
 			if ($stop !== null) {
 				throw $stop;
