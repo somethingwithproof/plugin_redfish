@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Cacti आज यातील काही भाग समाविष्ट क
 | घटक | उद्दिष्ट |
 |---|---|
 | Cacti | 1.2.31 किंवा नंतरची आवृत्ती, कोणतेही कोर पॅचेस नाहीत |
-| डेटाबेस | MariaDB 10.2 किंवा MySQL 5.7 किंवा नंतरची आवृत्ती: व्युत्पन्न केलेल्या स्तंभावरील युनिक की द्वारे प्रति डिव्हाइस एक BMC ठेवला जातो |
+| डेटाबेस | MariaDB 10.2 किंवा MySQL 5.7 किंवा नंतरची आवृत्ती: व्युत्पन्न केलेल्या स्तंभावरील युनिक की द्वारे प्रति डिव्हाइस एक BMC ठेवला जातो. MySQL साठी 1.2.31 पेक्षा नवीन Cacti आवृत्ती आवश्यक आहे |
 | PHP | 8.2 किंवा नंतरची आवृत्ती; एंट्री पॉइंट्स 8.0 वर पार्स करण्यायोग्य राहतात जेणेकरून असमर्थित रनटाइमला तुटलेल्या Cacti UI ऐवजी नकार मिळेल |
 | PHP विस्तार | `ext-openssl` (Cacti 1.2.31 साठी आवश्यक); `ext-curl` नाही आणि कोणतीही Composer रनटाइम अवलंबित्वे नाहीत |
 | वैकल्पिक साधने | IPMI फॉलबॅक सक्षम असलेल्या BMCs चे संकलन करणाऱ्या पोलर्सवर `ipmitool` |

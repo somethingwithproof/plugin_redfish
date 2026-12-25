@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Cacti আজ এর কিছু অংশ কভার করে:
 | উপাদান | লক্ষ্যমাত্রা |
 |---|---|
 | Cacti | 1.2.31 বা পরবর্তী, কোনো কোর প্যাচ নয় |
-| ডাটাবেস | MariaDB 10.2 বা MySQL 5.7 বা পরবর্তী: জেনারেটেড কলামে একটি অনন্য কী দ্বারা প্রতি ডিভাইসে একটি BMC নিশ্চিত করা হয় |
+| ডাটাবেস | MariaDB 10.2 বা MySQL 5.7 বা পরবর্তী: জেনারেটেড কলামে একটি অনন্য কী দ্বারা প্রতি ডিভাইসে একটি BMC নিশ্চিত করা হয়। MySQL-এর জন্য 1.2.31-এর চেয়ে নতুন Cacti সংস্করণ প্রয়োজন |
 | PHP | 8.2 বা পরবর্তী; এন্ট্রি পয়েন্টগুলো 8.0-এ পার্সযোগ্য থাকে যাতে অসমর্থিত রানটাইম ভেঙে যাওয়া Cacti UI-এর পরিবর্তে প্রত্যাখ্যান পায় |
 | PHP এক্সটেনশন | `ext-openssl` (Cacti 1.2.31 দ্বারা প্রয়োজনীয়); কোনো `ext-curl` নেই এবং কোনো Composer রানটাইম নির্ভরতা নেই |
 | ঐচ্ছিক টুলস | যেসব পোলার IPMI ফলব্যাক সক্রিয় থাকা BMC সংগ্রহ করে সেগুলোতে `ipmitool` |

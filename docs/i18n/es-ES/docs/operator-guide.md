@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 7ae20c5ec83fef94a94227e0968e7283c17cbfa4fe443f8fafe7dac54f6dc542 -->
+<!-- Source: docs/operator-guide.md; SHA256: dfe8d67eda4954de8b0adb9a75aa32ca5cd01f2284ce6be07484ecc01bbc596b -->
 
 <a id="redfish-operator-guide"></a>
 # Guía del operador de Redfish
@@ -59,7 +59,7 @@ Los valores de resumen y por miembro son fuentes de datos Cacti normales. Cree u
 <a id="back-up-restore-and-handle-failures"></a>
 ## Copias de seguridad, restauración y fallos
 
-Respalde como un conjunto de recuperación la base de datos Cacti, su configuración, los archivos `rra/` y el archivo exacto de clave de la bóveda. Guarde la copia de la clave separada de la copia de la base de datos y restrinja el acceso a cada una. Pruebe la restauración en una instancia no productiva antes de confiar en ella. Restaurar solo la base de datos o perder la clave obliga a volver a introducir las contraseñas BMC; restaurar sin sus RRD pierde el historial de los gráficos.
+Respalde como un conjunto de recuperación la base de datos Cacti, su configuración, los archivos `rra/` y el archivo exacto de clave de la bóveda. Guarde la copia de la clave separada de la copia de la base de datos y restrinja el acceso a cada una. Pruebe la restauración en una instancia no productiva antes de confiar en ella. Restaurar solo la base de datos o perder la clave obliga a volver a introducir las contraseñas BMC; restaurar sin sus RRD pierde el historial de los gráficos. En MySQL, haga la copia con el `mysqldump` propio de MySQL: un volcado hecho con `mariadb-dump` no se puede restaurar en MySQL.
 
 Para un ensayo de recuperación, cree una instancia aislada con la misma versión del complemento y restaure copias de la base de datos, configuración y archivos `rra/`. Modifique la configuración copiada para usar el host y nombre de la base restaurada. Antes de iniciar Cacti, aplique una regla de red que impida a la instancia de prueba acceder a la base de producción y confirme que un intento de conexión a ese host queda bloqueado. Permita acceso únicamente a la base restaurada.
 

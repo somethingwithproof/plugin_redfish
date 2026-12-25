@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Cacti சாதன அனுமதிகள் ஒவ்வொரு பயன�
 | கூறு | இலக்கு |
 |---|---|
 | Cacti | 1.2.31 அல்லது அதற்குப் பிந்தையது, மையத் திருத்தங்கள் இல்லை |
-| தரவுத்தளம் | MariaDB 10.2 அல்லது MySQL 5.7 அல்லது அதற்குப் பிந்தையது: உருவாக்கப்பட்ட நெடுவரிசையில் உள்ள தனித்துவமான திறவுகோலால் ஒரு சாதனத்திற்கு ஒரு BMC பராமரிக்கப்படுகிறது |
+| தரவுத்தளம் | MariaDB 10.2 அல்லது MySQL 5.7 அல்லது அதற்குப் பிந்தையது: உருவாக்கப்பட்ட நெடுவரிசையில் உள்ள தனித்துவமான திறவுகோலால் ஒரு சாதனத்திற்கு ஒரு BMC பராமரிக்கப்படுகிறது. MySQL-க்கு 1.2.31-ஐ விடப் புதிய Cacti வெளியீடு தேவை |
 | PHP | 8.2 அல்லது அதற்குப் பிந்தையது; ஆதரிக்கப்படாத இயக்க நேரம் உடைந்த Cacti UI-க்குப் பதிலாக மறுப்பைப் பெறும் வகையில் நுழைவுப் புள்ளிகள் 8.0-இல் பாகுபடுத்தக்கூடியதாக இருக்கும் |
 | PHP நீட்டிப்புகள் | `ext-openssl` (Cacti 1.2.31-க்குத் தேவை); `ext-curl` இல்லை மற்றும் Composer இயக்க நேரச் சார்புகள் இல்லை |
 | விருப்பத்தேர்வான கருவிகள் | IPMI மாற்று வழி இயக்கப்பட்ட BMC-களைச் சேகரிக்கும் poller-களில் `ipmitool` |

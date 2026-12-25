@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: 7ae20c5ec83fef94a94227e0968e7283c17cbfa4fe443f8fafe7dac54f6dc542 -->
+<!-- Source: docs/operator-guide.md; SHA256: dfe8d67eda4954de8b0adb9a75aa32ca5cd01f2284ce6be07484ecc01bbc596b -->
 
 <a id="redfish-operator-guide"></a>
 # Redfish 操作指南
@@ -59,7 +59,7 @@ Redfish 汇总和成员值都是普通 Cacti 数据源。为站点关心的值�
 <a id="back-up-restore-and-handle-failures"></a>
 ## 备份、恢复和故障处理
 
-将 Cacti 数据库、Cacti 配置、`rra/` 文件和完全匹配的保险库密钥文件作为一套恢复资料备份。密钥备份与数据库备份分开存储，并限制每个副本的访问。在依赖备份之前，先在非生产 Cacti 实例上测试恢复。只恢复数据库或丢失密钥意味着必须重新输入 BMC 密码；恢复数据库而不恢复 RRD 文件会丢失图表历史。
+将 Cacti 数据库、Cacti 配置、`rra/` 文件和完全匹配的保险库密钥文件作为一套恢复资料备份。密钥备份与数据库备份分开存储，并限制每个副本的访问。在依赖备份之前，先在非生产 Cacti 实例上测试恢复。只恢复数据库或丢失密钥意味着必须重新输入 BMC 密码；恢复数据库而不恢复 RRD 文件会丢失图表历史。在 MySQL 上，请使用 MySQL 自带的 `mysqldump` 备份：用 `mariadb-dump` 生成的转储无法恢复到 MySQL。
 
 恢复演练时，创建具有相同插件版本的隔离 Cacti 实例，并恢复数据库、Cacti 配置和 `rra/` 文件的副本。修改复制的 Cacti 配置，使其使用恢复数据库的主机和数据库名。启动 Cacti 之前，配置网络规则禁止测试实例访问生产数据库，并确认对生产数据库主机的连接尝试被阻止。仅允许访问恢复的数据库。
 

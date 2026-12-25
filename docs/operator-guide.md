@@ -49,7 +49,7 @@ Redfish summary and per-member values are ordinary Cacti data sources. Create Th
 
 ## Back up, restore, and handle failures
 
-Back up the Cacti database, the Cacti configuration, the `rra/` files, and the exact vault key file as one recovery set. Store the key backup separately from the database backup and restrict access to each copy. Test restoration in a non-production Cacti instance before relying on the backup. Restoring only the database or losing the key requires re-entering BMC passwords; restoring the database without its RRD files loses graph history.
+Back up the Cacti database, the Cacti configuration, the `rra/` files, and the exact vault key file as one recovery set. Store the key backup separately from the database backup and restrict access to each copy. Test restoration in a non-production Cacti instance before relying on the backup. Restoring only the database or losing the key requires re-entering BMC passwords; restoring the database without its RRD files loses graph history. On MySQL, back up with MySQL's own `mysqldump`: a dump made with `mariadb-dump` cannot be restored to MySQL.
 
 For a restore drill, create an isolated Cacti instance with the same plugin version and restore copies of the database, Cacti configuration, and `rra/` files. Change the copied Cacti configuration to use the restored database host and database name. Before starting Cacti, apply a network rule that denies the test instance access to the production database and confirm that a connection attempt to that production host is blocked. Allow access only to the restored database.
 

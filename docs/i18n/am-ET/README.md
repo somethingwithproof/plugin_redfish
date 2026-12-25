@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Cacti ዛሬ ከዚህ ውስጥ የተወሰነውን ይሸፍናል፡
 | አካል | ዒላማ |
 |---|---|
 | Cacti | 1.2.31 ወይም ከዚያ በላይ፣ ምንም ዋና ጥገናዎች (core patches) የሉም |
-| የውሂብ ጎታ | MariaDB 10.2 ወይም MySQL 5.7 ወይም ከዚያ በላይ፡ በተፈጠረ ዓምድ ላይ ባለ ልዩ ቁልፍ በአንድ መሣሪያ አንድ BMC ይያዛል |
+| የውሂብ ጎታ | MariaDB 10.2 ወይም MySQL 5.7 ወይም ከዚያ በላይ፡ በተፈጠረ ዓምድ ላይ ባለ ልዩ ቁልፍ በአንድ መሣሪያ አንድ BMC ይያዛል። MySQL ከ1.2.31 በላይ የሆነ የCacti ስሪት ይፈልጋል |
 | PHP | 8.2 ወይም ከዚያ በላይ፤ የማይደገፍ አካባቢ የተሰበረ Cacti UI ከማግኘት ይልቅ እምቢታ እንዲያገኝ የመግቢያ ነጥቦች በ 8.0 ላይ ሊተነተኑ ይችላሉ |
 | የ PHP ቅጥያዎች | `ext-openssl` (በ Cacti 1.2.31 የሚፈለግ)፤ `ext-curl` የለም እና የ Composer የአፈጻጸም ጥገኞች የሉም |
 | አማራጭ መሣሪያዎች | IPMI ተለዋጭ የነቃላቸው BMCsን በሚሰበስቡ pollers ላይ `ipmitool` |

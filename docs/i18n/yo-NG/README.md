@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 2c1bc536884c0c33bd54709268e3dcbe6993c2a2803526e41cf600974c3c7c5c -->
+<!-- Source: README.md; SHA256: 7df7e09a26cbcf86fe7a5802f26d608e900bdcd3cb45ac85099fcee5ce44be92 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [한국어](../ko-KR/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -125,7 +125,7 @@ Líta ààlà: ṣíṣètò ààlà agbára tàbí ìṣètò BMC mìíràn kan
 | Ẹ̀yà | Àfojúsùn |
 |---|---|
 | Cacti | 1.2.31 tàbí èyí tó tuntun jù lọ, láìsí àtúnṣe kókó |
-| Ibi ìpamọ́ dátà | MariaDB 10.2 tàbí MySQL 5.7 tàbí èyí tó tuntun jù lọ: BMC kan fún ẹ̀rọ kọ̀ọ̀kan jẹ́ dídámú nípasẹ̀ kọ́kọ́rọ́ àrà ọ̀tọ̀ lórí ọ̀wọ̀n tí a ṣẹ̀dá |
+| Ibi ìpamọ́ dátà | MariaDB 10.2 tàbí MySQL 5.7 tàbí èyí tó tuntun jù lọ: BMC kan fún ẹ̀rọ kọ̀ọ̀kan jẹ́ dídámú nípasẹ̀ kọ́kọ́rọ́ àrà ọ̀tọ̀ lórí ọ̀wọ̀n tí a ṣẹ̀dá. MySQL nílò ẹ̀dà Cacti tó tuntun ju 1.2.31 lọ |
 | PHP | 8.2 tàbí èyí tó tuntun jù lọ; àwọn ibi ìwọlé wà ní ṣíṣeé kà lórí 8.0 kí àyíká ìṣiṣẹ́ tí a kò ṣe àtìlẹ́yìn fún lè gba ìkọ̀sílẹ̀ dípò UI Cacti tó bàjẹ́ |
 | Àwọn àfikún PHP | `ext-openssl` (tí Cacti 1.2.31 nílò); kò sí `ext-curl` kò sì sí ìgbẹ́kẹ̀lé àkókò ìṣiṣẹ́ Composer |
 | Àwọn irinṣẹ́ àṣàyàn | `ipmitool` lórí àwọn poller tí ń kó àwọn BMC tí ó ní ìpadàsẹ́yìn IPMI ní títàn jọ |
