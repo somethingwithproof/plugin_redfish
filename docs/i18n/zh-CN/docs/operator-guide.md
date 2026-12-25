@@ -1,4 +1,4 @@
-<!-- Source: docs/operator-guide.md; SHA256: dfe8d67eda4954de8b0adb9a75aa32ca5cd01f2284ce6be07484ecc01bbc596b -->
+<!-- Source: docs/operator-guide.md; SHA256: 138eda374ee94bffb6b341d3811e89d8e77e9b9a8828541d7bfd865e89e9a98f -->
 
 <a id="redfish-operator-guide"></a>
 # Redfish 操作指南
@@ -43,6 +43,8 @@ BMC 表单和健康页面显示采集状态及数据年龄。在创建告警阈�
 在 BMC 页面选择 **Create Device** 创建独立 Cacti 设备，或选择 **Add Graphs** 将 BMC 查询附加到现有服务器设备。确认前审核计划。插件不会通过 Cacti 设备可用性检查探测 BMC。创建者同时需要 Redfish 管理权限和 Cacti 设备管理权限。创建者无权查看的新设备会回滚。
 
 配置完成后，通过 Cacti 图表创建流程添加 Redfish 汇总和成员图表。BMC 成员变为缺失或消失时，读数为未知（`U`）；插件保留其图表和 RRD 历史。固件更新或组件替换后，再次运行 **Add Graphs** 以重新索引当前成员。只有在不再需要历史记录后才手动移除过时图表。
+
+如果某个风扇或电源以前能够读取，BMC 仍然列出它，但它不再应答，则节点健康状态及其计数读数为未知（`U`），除非另一个组件的状态已经至少与最后已知的健康状态一样差。当 BMC 重新为该组件应答或不再列出它时，这种情况结束。在此之前，插件每次读取时都会重新发现该 BMC，因此需要更多请求。当 Redfish 不可用且 IPMI 回退无法读取已知的风扇或电源时也是如此；只要其中一种方式能够重新读取，这种情况就会结束。最后已知的健康状态保存在读取该 BMC 的轮询器上，因此将 BMC 移到另一个轮询器后，暂时没有该信息。
 
 <a id="reindex-graphs-for-array-based-readings"></a>
 ### 为来自数组的读数重新建立图表索引
