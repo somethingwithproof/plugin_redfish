@@ -729,16 +729,16 @@ it('exercises Schema full migration v0 through v3 including v2 host_owner dedupl
 
 /**
  * Node readings stored by one run of the Dell fixture, whose second supply
- * is critical, with $fails answering 503 once discovery is done.
+ * is critical, with $fails answering $status once discovery is done.
  *
  * @return array<string, ?float>
  */
-function redfish_node_after_cut(string $fails): array {
+function redfish_node_after_cut(string $fails, int $status = 503): array {
 	[$collector, $transport] = redfish_fixture_collector();
 	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
 
 	if ($fails !== '') {
-		$transport->sequence[$fails] = [null, new HttpResponse(503, [], '{}')];
+		$transport->sequence[$fails] = [null, new HttpResponse($status, [], '{}')];
 	}
 
 	$GLOBALS['__redfish_db_exec'] = [];
@@ -754,7 +754,7 @@ function redfish_node_after_cut(string $fails): array {
 	return $node;
 }
 
-it('does not store node health or counts from a read that was cut short', function () {
+it('does not store node health or counts from a read that missed a member', function (int $status) {
 	// Every resource read after discovery had already read it once.
 	[$collector, $transport] = redfish_fixture_collector();
 	$collector->run(1, 240, true);
@@ -768,7 +768,7 @@ it('does not store node health or counts from a read that was cut short', functi
 	$cut = 0;
 
 	foreach ($paths as $path) {
-		$node = redfish_node_after_cut($path);
+		$node = redfish_node_after_cut($path, $status);
 
 		// Unknown is allowed, but never better than the whole read showed.
 		expect($node['health_code'] ?? 2.0)->toBe(2.0, $path);
@@ -780,7 +780,7 @@ it('does not store node health or counts from a read that was cut short', functi
 	}
 
 	expect($cut)->toBeGreaterThan(3);
-});
+})->with(['the read stops' => 503, 'the read goes on' => 404]);
 
 it('keeps a critical node critical when the read is cut short after it was seen', function () {
 	$obs = new \Somethingwithproof\Redfish\Observation();

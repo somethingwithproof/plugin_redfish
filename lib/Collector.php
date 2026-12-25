@@ -321,7 +321,7 @@ final class Collector {
 				$plan = $newPlan = $discoverer->discover($root);
 			}
 
-			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
+			[$obs, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 
 			// A target that vanished or changed type: rediscover at once,
 			// once per run, and read again.
@@ -330,13 +330,13 @@ final class Collector {
 				// Save the independent node readings before probing it.
 				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, true));
 				$plan = $newPlan = $discoverer->discover($root);
-				[$retry, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
+				[$retry, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 				$retry->retainPsuInvalidations($obs, $complete);
 				$obs = $retry;
 			}
 
 			$markStale = $rediscover;
-			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $stop !== null));
+			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread));
 
 			if ($stop !== null) {
 				throw $stop;
@@ -426,12 +426,13 @@ final class Collector {
 	}
 
 	/**
-	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError} readings, rediscover, complete, stopping error
+	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError, 4: bool} readings, rediscover, complete, stopping error, a member's health may be missing
 	 */
 	private function readTargets(RedfishClient $client, DiscoveryPlan $plan, Endpoint $endpoint, ?DiscoveryPlan $cachedPlan): array {
 		$obs        = new Observation();
 		$rediscover = false;
 		$complete   = true;
+		$unread     = false;
 		$psuMetrics = [];
 		$psuCounts  = $plan->psuKeyCounts();
 
@@ -486,11 +487,13 @@ final class Collector {
 				$complete = false;
 
 				if (in_array($e->class, self::STOP, true)) {
-					return [$obs, $rediscover, false, $e];
+					return [$obs, $rediscover, false, $e, true];
 				}
 
 				// Gone, unreadable, or redirected away: the plan is out of date.
 				$rediscover = true;
+				// Supply metrics hold power readings, not a member's health.
+				$unread = $unread || $target->kind !== Target::PSU_METRICS;
 
 				continue;
 			}
@@ -498,6 +501,7 @@ final class Collector {
 			if (($target->id !== '' && ($resource['Id'] ?? null) !== $target->id) || ($target->type !== '' && ServiceRoot::type($resource) !== $target->type)) {
 				$complete   = false;
 				$rediscover = true;
+				$unread     = $unread || $target->kind !== Target::PSU_METRICS;
 
 				continue;
 			}
@@ -521,7 +525,7 @@ final class Collector {
 			$obs->merge(Normalizer::normalize($target, $resource, $plan->family));
 		}
 
-		return [$obs, $rediscover, $complete, null];
+		return [$obs, $rediscover, $complete, null, $unread];
 	}
 
 	/**
