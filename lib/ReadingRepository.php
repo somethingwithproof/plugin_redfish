@@ -187,14 +187,14 @@ final class ReadingRepository {
 	}
 
 	/**
-	 * Kinds of the members IPMI has reported and not dropped since.
+	 * Kinds of the members this BMC has, over Redfish or IPMI.
 	 *
 	 * @return list<string>
 	 */
-	public function ipmiKinds(int $bmcId): array {
+	public function memberKinds(int $bmcId): array {
 		$out = [];
 
-		foreach (Row::rows(db_fetch_assoc_prepared("SELECT DISTINCT kind FROM plugin_redfish_member WHERE bmc_id = ? AND chassis_id = ? AND presence <> 'gone'", [$bmcId, IpmiNormalizer::CHASSIS_ID], true, $this->connection)) as $row) {
+		foreach (Row::rows(db_fetch_assoc_prepared("SELECT DISTINCT kind FROM plugin_redfish_member WHERE bmc_id = ? AND presence <> 'gone'", [$bmcId], true, $this->connection)) as $row) {
 			$out[] = Row::string($row, 'kind');
 		}
 

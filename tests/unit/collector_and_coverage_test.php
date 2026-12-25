@@ -841,13 +841,15 @@ it('keeps the health unknown while a known member is listed but cannot be read',
 	'the supply was removed' => [new HttpResponse(404, [], '{}'), false],
 ]);
 
-it('still reads the supplies it knows when their list cannot be read', function () {
+it('still reads the supplies it knows when their list cannot be read', function (string $path, HttpResponse $answer, string $product) {
 	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
 	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
 
 	try {
 		redfish_poll_fixture($collector, $clock);
-		$transport->override['/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies'] = new HttpResponse(404, [], '{}');
+		$transport->override['/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem' . $path] = $answer;
+		// A firmware update can change what the service root says.
+		$transport->resources['/redfish/v1/']['Product'] = $product;
 		// The interval passes, so the next poll discovers again.
 		$clock->advance(3600);
 		$rows = redfish_poll_fixture($collector, $clock);
@@ -857,7 +859,13 @@ it('still reads the supplies it knows when their list cannot be read', function 
 	} finally {
 		@unlink($keyFile);
 	}
-});
+})->with([
+	'the list is missing'           => ['/PowerSupplies', new HttpResponse(404, [], '{}'), 'same'],
+	'the list is empty'             => ['/PowerSupplies', new HttpResponse(200, [], '{}'), 'same'],
+	'the list has no members field' => ['/PowerSupplies', new HttpResponse(200, [], '{"Id": "PowerSupplies"}'), 'same'],
+	'the subsystem is empty'        => ['', new HttpResponse(200, [], '{}'), 'same'],
+	'the firmware changed too'      => ['/PowerSupplies', new HttpResponse(404, [], '{}'), 'updated'],
+]);
 
 it('does not store a better health from IPMI when a query that answered before fails', function (string $kind, bool $complete) {
 	$client = new IpmiClient(runner: static fn (array $args): array => str_contains(implode(' ', $args), 'Power Supply')

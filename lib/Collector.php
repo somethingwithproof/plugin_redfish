@@ -368,8 +368,8 @@ final class Collector {
 			try {
 				$obs        = $this->ipmi->collect($bmc, $credential->username, $password, $redactor, $failed);
 				// Many BMCs never answer the optional queries. A failed one
-				// only hides members when an earlier answer had some.
-				$unread     = array_intersect($failed, $this->readings->ipmiKinds($bmc->id)) !== [];
+				// only hides members when the BMC is known to have some.
+				$unread     = array_intersect($failed, $this->readings->memberKinds($bmc->id)) !== [];
 				$obs->merge(Normalizer::node($obs, IpmiNormalizer::CHASSIS_ID, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 				$failure    = null;
 				$retryAfter = 0;
