@@ -178,6 +178,30 @@ final class ReadingRepository {
 	}
 
 	/**
+	 * The last stored node health, however old, or null when it is unknown.
+	 */
+	public function nodeHealth(int $bmcId): ?float {
+		$rows = Row::rows(db_fetch_assoc_prepared("SELECT value FROM plugin_redfish_reading WHERE bmc_id = ? AND member_key = ? AND metric = 'health_code'", [$bmcId, Member::NODE], true, $this->connection));
+
+		return $rows === [] ? null : Row::float($rows[0], 'value');
+	}
+
+	/**
+	 * Kinds of the members this BMC has, over Redfish or IPMI.
+	 *
+	 * @return list<string>
+	 */
+	public function memberKinds(int $bmcId): array {
+		$out = [];
+
+		foreach (Row::rows(db_fetch_assoc_prepared("SELECT DISTINCT kind FROM plugin_redfish_member WHERE bmc_id = ? AND presence <> 'gone'", [$bmcId], true, $this->connection)) as $row) {
+			$out[] = Row::string($row, 'kind');
+		}
+
+		return $out;
+	}
+
+	/**
 	 * Member counts by kind and presence.
 	 *
 	 * @return array<string, int> "kind presence" => count

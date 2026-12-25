@@ -37,6 +37,8 @@ On the BMC's page, choose **Create Device** to make a separate Cacti device, or 
 
 After provisioning, use Cacti's graph creation flow to add the Redfish summary and member graphs. A BMC member that becomes absent or disappears reads as unknown (`U`); the plugin keeps its graph and RRD history. After a firmware update or component replacement, run **Add Graphs** again to reindex current members. Remove obsolete graphs manually only after their history is no longer needed.
 
+When a fan or power supply that was read before is still listed by the BMC but no longer answers, the node health and its counts read as unknown (`U`), unless another component is already at least as bad as the last known health. This ends when the BMC answers for the component again or stops listing it. Until then the plugin discovers the BMC again on every read, which takes more requests. The same applies when Redfish is unavailable and the IPMI fallback cannot read a known fan or power supply; that ends when either of them can read it again. The last known health is kept on the poller that reads the BMC, so it is missing right after a BMC moves to another poller.
+
 ### Reindex graphs for array-based readings
 
 If a BMC reports a source such as `Thermal#/Temperatures/0`, an older graph indexed as `1/temperature/Thermal` may contain readings from different sensors. After the next complete collection, run **Add Graphs** again and create new graphs for the individual sensors. Keep the old graph and RRD for reference. Its history cannot be assigned reliably to one sensor. Check any thresholds that still target the old data source.

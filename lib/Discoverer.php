@@ -47,9 +47,21 @@ final class Discoverer {
 	public const MAX_PSUS    = 32;
 
 	/**
+	 * Readings that come with members, which have a health of their own.
+	 */
+	private const MEMBER_USES = ['temperatures', 'fans', 'psus'];
+
+	/**
 	 * Links refused property.
 	 */
 	private int $linksRefused = 0;
+
+	/**
+	 * Linked resources that did not give a usable answer in this discovery.
+	 *
+	 * @var list<string>
+	 */
+	private array $unreadable = [];
 
 	/**
 	 * Initialize a new Discoverer instance.
@@ -71,11 +83,15 @@ final class Discoverer {
 	}
 
 	/**
+	 * A member the $previous plan had, that is still linked but cannot be
+	 * read now, stays in the plan: it failed, it was not removed.
+	 *
 	 * @param array<string, mixed> $root the service root, already read
 	 * @throws ClientError
 	 */
-	public function discover(array $root): DiscoveryPlan {
+	public function discover(array $root, ?DiscoveryPlan $previous = null): DiscoveryPlan {
 		$this->linksRefused = 0;
+		$this->unreadable   = [];
 		$family = ServiceRoot::family($root);
 		$path   = $this->follow(Link::of($root, 'Chassis'));
 
@@ -107,6 +123,10 @@ final class Discoverer {
 
 		if ($chassis === []) {
 			throw new ClientError(FailureClass::NoChassis);
+		}
+
+		if ($previous !== null) {
+			$targets = $this->keepUnreadable($previous->targets, $targets);
 		}
 
 		// The node value comes from the chassis that holds a computer system
@@ -202,10 +222,16 @@ final class Discoverer {
 
 			$fans = $this->optional($this->follow(Link::of($thermal[1], 'Fans')));
 
+			if ($fans !== null && !is_array($fans[1]['Members'] ?? null)) {
+				$this->unreadable[] = $fans[0];
+			}
+
 			foreach (!is_array($fans[1]['Members'] ?? null) ? [] : $this->members($fans[0], $fans[1], self::MAX_FANS) as $fanPath) {
 				$fan = $this->optional($fanPath);
 
 				if ($fan === null || !is_string($fan[1]['Id'] ?? null) || $fan[1]['Id'] === '') {
+					$this->unreadable[] = $fanPath;
+
 					continue;
 				}
 
@@ -219,10 +245,16 @@ final class Discoverer {
 		if ($power !== null) {
 			$supplies = $this->optional($this->follow(Link::of($power[1], 'PowerSupplies')));
 
+			if ($supplies !== null && !is_array($supplies[1]['Members'] ?? null)) {
+				$this->unreadable[] = $supplies[0];
+			}
+
 			foreach (!is_array($supplies[1]['Members'] ?? null) ? [] : $this->members($supplies[0], $supplies[1], self::MAX_PSUS) as $psuPath) {
 				$psu = $this->optional($psuPath);
 
 				if ($psu === null || !is_string($psu[1]['Id'] ?? null) || $psu[1]['Id'] === '') {
+					$this->unreadable[] = $psuPath;
+
 					continue;
 				}
 
@@ -270,6 +302,51 @@ final class Discoverer {
 	}
 
 	/**
+	 * Add the targets of the last plan that hold members and are at or below
+	 * a resource that could not be read. They replace a legacy resource read
+	 * in their place, which may not have those members.
+	 *
+	 * @param list<Target> $before
+	 * @param list<Target> $now
+	 * @return list<Target>
+	 */
+	private function keepUnreadable(array $before, array $now): array {
+		$legacy = [Target::LEGACY_THERMAL, Target::LEGACY_POWER];
+		$kept   = [];
+
+		foreach ($before as $target) {
+			$holds = array_filter(self::MEMBER_USES, $target->supplies(...)) !== [] && $target->kind !== Target::PSU_METRICS;
+			$below = array_filter($this->unreadable, static fn (string $path): bool => str_starts_with(rtrim($target->path, '/') . '/', rtrim($path, '/') . '/'));
+			$found = array_filter($now, static fn (Target $t): bool => $t->path === $target->path
+				|| ($t->chassis === $target->chassis && $t->kind === $target->kind && $t->member === $target->member));
+
+			if ($holds && $below !== [] && $found === []) {
+				$kept[] = $target;
+			}
+		}
+
+		$out = [];
+
+		foreach ($now as $target) {
+			$uses = $target->uses;
+
+			foreach (in_array($target->kind, $legacy, true) ? $kept : [] as $known) {
+				if ($known->chassis === $target->chassis) {
+					$uses = array_values(array_diff($uses, array_intersect(self::MEMBER_USES, $known->uses)));
+				}
+			}
+
+			if ($uses === $target->uses) {
+				$out[] = $target;
+			} elseif ($uses !== []) {
+				$out[] = new Target($target->kind, $target->path, $target->id, $target->type, $target->chassis, $target->member, $target->unit, $target->secondaryUnit, $uses);
+			}
+		}
+
+		return [...$out, ...$kept];
+	}
+
+	/**
 	 * The unit of the sensor a fan excerpt references, read once here and
 	 * cached in the plan. '' when the excerpt names no sensor.
 	 *
@@ -307,9 +384,20 @@ final class Discoverer {
 		}
 
 		try {
-			return [$path, $this->client->get($path)];
+			$resource = $this->client->get($path);
+
+			// {} says nothing about what the BMC has.
+			if ($resource === []) {
+				$this->unreadable[] = $path;
+
+				return null;
+			}
+
+			return [$path, $resource];
 		} catch (ClientError $e) {
 			if (in_array($e->class, [FailureClass::NotFound, FailureClass::Malformed, FailureClass::JsonDepth, FailureClass::UnexpectedStatus, FailureClass::RedirectRefused], true)) {
+				$this->unreadable[] = $path;
+
 				return null;
 			}
 

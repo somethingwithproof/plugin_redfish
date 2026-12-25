@@ -83,7 +83,7 @@ function redfish_test_key_file(): string {
 }
 
 /** @return array{Collector, FixtureTransport, string, FixedClock} */
-function redfish_fixture_collector(): array {
+function redfish_fixture_collector(?IpmiClient $ipmi = null): array {
 	$keyFile  = redfish_test_key_file();
 	$key      = VaultKey::fromFile($keyFile);
 	$entry    = (new Vault($key))->encrypt(new Secret('ro-pass-123'), 1, CredentialRepository::PASSWORD);
@@ -119,7 +119,7 @@ function redfish_fixture_collector(): array {
 		'FROM plugin_redfish_discovery WHERE bmc_id = ?' => [],
 	];
 
-	$ipmi = new IpmiClient(runner: static fn (array $args, array $env, int $timeout): array => [
+	$ipmi ??= new IpmiClient(runner: static fn (array $args, array $env, int $timeout): array => [
 		'exit'   => 0,
 		'stdout' => "Inlet Temp | 23 | degrees C | ok\nFan1 | 5200 | RPM | ok\nPwr Consumption | 280 | Watts | ok\n",
 		'stderr' => '',
@@ -313,7 +313,8 @@ it('retains a confirmed PSU absence unless a successful retry replaces it', func
 		expect($rows[$slot]['presence'])->toBe($recovers ? 'present' : 'absent')
 			->and($rows[$slot]['psu_input_watts'])->toBe($recovers ? 160.0 : null)
 			->and($rows[$slot]['psu_output_watts'])->toBe($recovers ? 145.0 : null)
-			->and($rows['node']['members_absent'])->toBe($initial['node']['members_absent'] + ($recovers ? 0 : 1));
+			// The failed retry did not see every member, so it stores no count.
+			->and($rows['node']['members_absent'] ?? null)->toBe($recovers ? $initial['node']['members_absent'] : null);
 	} finally {
 		@unlink($keyFile);
 	}
@@ -339,7 +340,7 @@ it('preserves a confirmed temperature sensor absence across an incomplete retry'
 		$cached  = ($partial[$sensor] ?? []) + $initial[$sensor];
 		expect($cached['presence'])->toBe('absent')
 			->and($cached['health_code'])->toBeNull()
-			->and($partial['node']['members_absent'])->toBe($initial['node']['members_absent'] + 1);
+			->and($partial['node'])->not->toHaveKey('members_absent');
 
 		$transport->resources[$thermal]['Temperatures'][1]['Status'] = ['State' => 'Enabled', 'Health' => 'OK'];
 		$transport->resources[$thermal]['Temperatures'][1]['ReadingCelsius'] = 0;
@@ -725,3 +726,199 @@ it('exercises Schema full migration v0 through v3 including v2 host_owner dedupl
 	expect($schema->migrate(3))->toBeTrue()
 		->and($GLOBALS['__redfish_created_tables'])->toContain('plugin_redfish_bmc', 'plugin_redfish_rack', 'plugin_redfish_rack_member');
 });
+
+/**
+ * Node readings stored by one run of the Dell fixture, whose second supply
+ * is critical, with $fails answering $status once discovery is done.
+ *
+ * @return array<string, ?float>
+ */
+function redfish_node_after_cut(string $fails, int $status = 503): array {
+	[$collector, $transport] = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+
+	if ($fails !== '') {
+		$transport->sequence[$fails] = [null, new HttpResponse($status, [], '{}')];
+		$GLOBALS['__redfish_db_rows']['SELECT value FROM plugin_redfish_reading WHERE bmc_id = ?'] = [['value' => '2']];
+	}
+
+	$GLOBALS['__redfish_db_exec'] = [];
+	$collector->run(1, 240, true);
+	$node = [];
+
+	foreach ($GLOBALS['__redfish_db_exec'] as $call) {
+		if (str_starts_with($call['sql'], 'REPLACE INTO plugin_redfish_reading') && $call['params'][1] === 'node') {
+			$node[$call['params'][2]] = $call['params'][3];
+		}
+	}
+
+	return $node;
+}
+
+it('does not store node health or counts from a read that missed a member', function (int $status) {
+	// Every resource read after discovery had already read it once.
+	[$collector, $transport] = redfish_fixture_collector();
+	$collector->run(1, 240, true);
+	$reads = array_count_values(array_filter($transport->log(), static fn (string $r): bool => str_starts_with($r, 'GET ')));
+	$paths = array_map(static fn (string $r): string => substr($r, 4), array_keys(array_filter($reads, static fn (int $n): bool => $n > 1)));
+	$whole = redfish_node_after_cut('');
+
+	expect($whole['health_code'])->toBe(2.0)
+		->and($whole)->toHaveKeys(['members_absent', 'members_unknown', 'members_degraded']);
+
+	$cut = 0;
+
+	foreach ($paths as $path) {
+		$node = redfish_node_after_cut($path, $status);
+
+		// Unknown is allowed, but never better than the whole read showed.
+		expect($node['health_code'] ?? 2.0)->toBe(2.0, $path);
+
+		if (!isset($node['members_degraded'])) {
+			$cut++;
+			expect($node)->not->toHaveKeys(['members_absent'], $path);
+		}
+	}
+
+	expect($cut)->toBeGreaterThan(3);
+})->with(['the read stops' => 503, 'the read goes on' => 404]);
+
+it('stores the health of a cut read only when it is a warning or worse and no better than before', function (float $seen, ?float $stored, ?float $expected) {
+	$obs = new \Somethingwithproof\Redfish\Observation();
+
+	foreach ([['psu1', $seen], ['fan1', 0.0]] as [$key, $code]) {
+		$obs->member(new \Somethingwithproof\Redfish\Member($key, 'psu', 'c', $key, 'test'));
+		$obs->add(new \Somethingwithproof\Redfish\Reading($key, 'health_code', $code, '', 'test', 'test'));
+	}
+
+	$node = \Somethingwithproof\Redfish\Normalizer::node($obs, '', true, $stored);
+
+	expect($node->find('node', 'health_code')?->value)->toBe($expected)
+		->and($node->find('node', 'members_degraded'))->toBeNull();
+})->with([
+	'all well so far'               => [0.0, 0.0, null],
+	'a new warning'                 => [1.0, 0.0, 1.0],
+	'a warning, nothing known'      => [1.0, null, 1.0],
+	'the same warning'              => [1.0, 1.0, 1.0],
+	'a warning, critical before'    => [1.0, 2.0, null],
+	'critical'                      => [2.0, 0.0, 2.0],
+]);
+
+it('keeps the health unknown while a known member is listed but cannot be read', function (HttpResponse $answer, bool $listed) {
+	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$supplies = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies';
+
+	try {
+		expect(redfish_poll_fixture($collector, $clock)['node']['health_code'])->toBe(2.0);
+		$GLOBALS['__redfish_db_rows']['SELECT value FROM plugin_redfish_reading WHERE bmc_id = ?'] = [['value' => '2']];
+		$transport->override[$supplies . '/PSU.Slot.2'] = $answer;
+
+		if (!$listed) {
+			$transport->resources[$supplies]['Members'] = [['@odata.id' => $supplies . '/PSU.Slot.1']];
+		}
+
+		// The first poll discovers again, and so do the later ones.
+		foreach ([1, 2, 3] as $poll) {
+			$node = redfish_poll_fixture($collector, $clock)['node'];
+
+			expect($node['health_code'] ?? null)->toBe($listed ? null : 1.0, "poll $poll")
+				->and(isset($node['members_degraded']))->toBe(!$listed, "poll $poll");
+		}
+
+		// It answers again.
+		unset($transport->override[$supplies . '/PSU.Slot.2']);
+
+		if ($listed) {
+			expect(redfish_poll_fixture($collector, $clock)['node']['health_code'])->toBe(2.0);
+		}
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([
+	'the supply is missing'  => [new HttpResponse(404, [], '{}'), true],
+	'the supply is not JSON' => [new HttpResponse(200, [], 'busy'), true],
+	'the supply was removed' => [new HttpResponse(404, [], '{}'), false],
+]);
+
+it('stores the health when only the power readings of a supply are missing', function (bool $stops) {
+	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+	$supply  = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.1';
+	$members = '/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies';
+
+	try {
+		// One healthy supply, so its metrics are the last thing read.
+		$transport->resources[$members]['Members'] = [['@odata.id' => $supply]];
+		$first = redfish_poll_fixture($collector, $clock)['node'];
+		expect($first['health_code'])->toBe(1.0);
+
+		if ($stops) {
+			$transport->override[$supply . '/Metrics'] = new HttpResponse(503, [], '{}');
+		} else {
+			// The link moves, and the new one stops the discovery it causes.
+			$transport->resources[$supply]['Metrics'] = ['@odata.id' => $supply . '/NewMetrics'];
+			$transport->override[$supply . '/NewMetrics'] = new HttpResponse(503, [], '{}');
+		}
+
+		$node = redfish_poll_fixture($collector, $clock)['node'];
+		expect($node['health_code'] ?? null)->toBe(1.0)
+			->and($node['members_degraded'] ?? null)->toBe($first['members_degraded']);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with(['the read stops at them' => true, 'their link moved' => false]);
+
+it('still reads the supplies it knows when their list cannot be read', function (string $path, HttpResponse $answer, string $product) {
+	[$collector, $transport, $keyFile, $clock]                                                   = redfish_fixture_collector();
+	$GLOBALS['__redfish_db_rows']['FROM plugin_redfish_bmc WHERE poller_id = ?'][0]['protocols'] = 'redfish';
+
+	try {
+		redfish_poll_fixture($collector, $clock);
+		$transport->override['/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem' . $path] = $answer;
+		// A firmware update can change what the service root says.
+		$transport->resources['/redfish/v1/']['Product'] = $product;
+		// The interval passes, so the next poll discovers again.
+		$clock->advance(3600);
+		$rows = redfish_poll_fixture($collector, $clock);
+
+		expect($rows['node']['health_code'])->toBe(2.0)
+			->and($rows)->toHaveKey('System.Embedded.1/psu/PSU.Slot.2');
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([
+	'the list is missing'           => ['/PowerSupplies', new HttpResponse(404, [], '{}'), 'same'],
+	'the list is empty'             => ['/PowerSupplies', new HttpResponse(200, [], '{}'), 'same'],
+	'the list has no members field' => ['/PowerSupplies', new HttpResponse(200, [], '{"Id": "PowerSupplies"}'), 'same'],
+	'the subsystem is empty'        => ['', new HttpResponse(200, [], '{}'), 'same'],
+	'the firmware changed too'      => ['/PowerSupplies', new HttpResponse(404, [], '{}'), 'updated'],
+]);
+
+it('does not store a better health from IPMI when a query that answered before fails', function (string $kind, bool $complete) {
+	$client = new IpmiClient(runner: static fn (array $args): array => str_contains(implode(' ', $args), 'Power Supply')
+		? ['exit' => 1, 'stdout' => '', 'stderr' => 'command failed']
+		: ['exit' => 0, 'stdout' => "Inlet Temp | 01h | ok | 7.1 | 23 degrees C\n", 'stderr' => '']);
+	[$collector, $transport, $keyFile] = redfish_fixture_collector(ipmi: $client);
+	$transport->override['GET /redfish/v1/'] = new TransportError(FailureClass::ConnectRefused, 'refused');
+	$GLOBALS['__redfish_db_rows']['SELECT DISTINCT kind FROM plugin_redfish_member'] = $kind === '' ? [] : [['kind' => $kind]];
+	$GLOBALS['__redfish_db_rows']['SELECT value FROM plugin_redfish_reading WHERE bmc_id = ?'] = [['value' => '2']];
+	$bmc    = new Bmc(1, 'idrac-01', '192.0.2.10', 443, 1, 10, 1, TlsMode::System, '', '', true, AdminState::Enabled, true);
+
+	try {
+		$GLOBALS['__redfish_db_exec'] = [];
+		$collector->collect($bmc, new BmcHealth(1));
+		$calls  = $GLOBALS['__redfish_db_exec'];
+		$health = array_filter($calls, static fn (array $c): bool => str_starts_with($c['sql'], 'REPLACE INTO plugin_redfish_reading') && $c['params'][1] === 'node' && $c['params'][2] === 'health_code');
+		$sweep  = array_filter($calls, static fn (array $c): bool => str_contains($c['sql'], "SET presence = 'gone'"));
+
+		expect(count($health))->toBe($complete ? 1 : 0)
+			->and(count($sweep))->toBe($complete ? 1 : 0);
+	} finally {
+		@unlink($keyFile);
+	}
+})->with([
+	'supplies seen before'       => ['psu', false],
+	'the BMC never had supplies' => ['', true],
+	'only fans seen before'      => ['fan', true],
+]);

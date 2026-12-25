@@ -318,25 +318,25 @@ final class Collector {
 
 			if ($plan === null || $stored['stale'] || $plan->fingerprint !== ServiceRoot::fingerprint($root)
 				|| $started - $stored['discovered_at'] >= $this->settings->discoverInterval || $previous->failures >= self::REDISCOVER_AFTER_FAILURES) {
-				$plan = $newPlan = $discoverer->discover($root);
+				$plan = $newPlan = $discoverer->discover($root, $plan);
 			}
 
-			[$obs, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
+			[$obs, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 
 			// A target that vanished or changed type: rediscover at once,
 			// once per run, and read again.
 			if ($rediscover && $newPlan === null && $stop === null) {
 				// Discovery can time out on a replacement's Metrics link.
 				// Save the independent node readings before probing it.
-				$obs->merge(Normalizer::node($obs, $plan->primaryChassis));
-				$plan = $newPlan = $discoverer->discover($root);
-				[$retry, $rediscover, $complete, $stop] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
+				$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
+				$plan = $newPlan = $discoverer->discover($root, $plan);
+				[$retry, $rediscover, $complete, $stop, $unread] = $this->readTargets($client, $plan, $endpoint, $stored['plan']);
 				$retry->retainPsuInvalidations($obs, $complete);
 				$obs = $retry;
 			}
 
 			$markStale = $rediscover;
-			$obs->merge(Normalizer::node($obs, $plan->primaryChassis));
+			$obs->merge(Normalizer::node($obs, $plan->primaryChassis, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 
 			if ($stop !== null) {
 				throw $stop;
@@ -366,10 +366,14 @@ final class Collector {
 		// and Redfish is unavailable (never on rejected credentials or refused addresses).
 		if ($failure !== null && $bmc->ipmiFallback && $this->ipmi !== null && self::ipmiFallbackEligible($failure)) {
 			try {
-				$obs        = $this->ipmi->collect($bmc, $credential->username, $password, $redactor);
+				$obs        = $this->ipmi->collect($bmc, $credential->username, $password, $redactor, $failed);
+				// Many BMCs never answer the optional queries. A failed one
+				// only hides members when the BMC is known to have some.
+				$unread     = array_intersect($failed, $this->readings->memberKinds($bmc->id)) !== [];
+				$obs->merge(Normalizer::node($obs, IpmiNormalizer::CHASSIS_ID, $unread, $unread ? $this->readings->nodeHealth($bmc->id) : null));
 				$failure    = null;
 				$retryAfter = 0;
-				$complete   = true;
+				$complete   = !$unread;
 				$authMode   = 'ipmi_lanplus';
 				$generation = 'ipmi';
 			} catch (ClientError $ipmiError) {
@@ -426,16 +430,25 @@ final class Collector {
 	}
 
 	/**
-	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError} readings, rediscover, complete, stopping error
+	 * Whether members come from this target. The others hold readings of a
+	 * supply or a chassis, and no health.
+	 */
+	private static function holdsMembers(Target $target): bool {
+		return !in_array($target->kind, [Target::PSU_METRICS, Target::ENVIRONMENT], true);
+	}
+
+	/**
+	 * @return array{0: Observation, 1: bool, 2: bool, 3: ?ClientError, 4: bool} readings, rediscover, complete, stopping error, a member's health may be missing
 	 */
 	private function readTargets(RedfishClient $client, DiscoveryPlan $plan, Endpoint $endpoint, ?DiscoveryPlan $cachedPlan): array {
 		$obs        = new Observation();
 		$rediscover = false;
 		$complete   = true;
+		$unread     = false;
 		$psuMetrics = [];
 		$psuCounts  = $plan->psuKeyCounts();
 
-		foreach ($plan->targets as $target) {
+		foreach ($plan->targets as $i => $target) {
 			if ($target->kind === Target::PSU) {
 				$key = Member::key($target->chassis, 'psu', $target->member);
 
@@ -486,11 +499,14 @@ final class Collector {
 				$complete = false;
 
 				if (in_array($e->class, self::STOP, true)) {
-					return [$obs, $rediscover, false, $e];
+					$left = array_filter(array_slice($plan->targets, $i), self::holdsMembers(...));
+
+					return [$obs, $rediscover, false, $e, $unread || $left !== []];
 				}
 
 				// Gone, unreadable, or redirected away: the plan is out of date.
 				$rediscover = true;
+				$unread     = $unread || self::holdsMembers($target);
 
 				continue;
 			}
@@ -498,6 +514,7 @@ final class Collector {
 			if (($target->id !== '' && ($resource['Id'] ?? null) !== $target->id) || ($target->type !== '' && ServiceRoot::type($resource) !== $target->type)) {
 				$complete   = false;
 				$rediscover = true;
+				$unread     = $unread || self::holdsMembers($target);
 
 				continue;
 			}
@@ -521,7 +538,7 @@ final class Collector {
 			$obs->merge(Normalizer::normalize($target, $resource, $plan->family));
 		}
 
-		return [$obs, $rediscover, $complete, null];
+		return [$obs, $rediscover, $complete, null, $unread];
 	}
 
 	/**
