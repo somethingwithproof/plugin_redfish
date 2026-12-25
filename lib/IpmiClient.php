@@ -51,34 +51,36 @@ final class IpmiClient {
 
 	/**
 	 * Collect all read-only IPMI datasets for one BMC and normalize them into
-	 * the standard Observation model.
+	 * the standard Observation model. Node values are left to the caller.
 	 *
+	 * @param ?list<string> $failed set to the member kinds whose query failed
 	 * @throws ClientError
 	 */
-	public function collect(Bmc $bmc, string $username, Secret $password, Redactor $redactor): Observation {
+	public function collect(Bmc $bmc, string $username, Secret $password, Redactor $redactor, ?array &$failed = null): Observation {
 		$redactor->add($password);
 
 		// Run the mandatory temperature query first so unreachable hosts or
 		// rejected credentials fail immediately without extra round-trips.
 		$temp = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_TEMPERATURE, $redactor, false);
 		$dcmi = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_DCMI_POWER, $redactor, true);
-		$fan  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_FAN, $redactor, true);
-		$psu  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_PSU, $redactor, true);
+		$fan  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_FAN, $redactor, true, $fanOk);
+		$psu  = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_SDR_PSU, $redactor, true, $psuOk);
 		$chas = $this->runOperation($bmc, $username, $password, IpmiCommand::OP_CHASSIS_STATUS, $redactor, true);
 
-		$obs = IpmiNormalizer::normalizeAll($dcmi, $temp, $fan, $psu, $chas);
-		$obs->merge(Normalizer::node($obs, IpmiNormalizer::CHASSIS_ID));
+		$failed = array_keys(array_filter(['fan' => !$fanOk, 'psu' => !$psuOk]));
 
-		return $obs;
+		return IpmiNormalizer::normalizeAll($dcmi, $temp, $fan, $psu, $chas);
 	}
 
 	/**
 	 * Execute a single allowlisted read-only IPMI operation.
 	 *
+	 * @param ?bool $answered set to whether the command succeeded
 	 * @throws ClientError
 	 */
-	public function runOperation(Bmc $bmc, string $username, Secret $password, string $operation, Redactor $redactor, bool $optional = false): string {
-		$result = $this->invoke($bmc, $username, $password, $operation, false);
+	public function runOperation(Bmc $bmc, string $username, Secret $password, string $operation, Redactor $redactor, bool $optional = false, ?bool &$answered = null): string {
+		$result   = $this->invoke($bmc, $username, $password, $operation, false);
+		$answered = $result['exit'] === 0;
 
 		if ($result['exit'] !== 0) {
 			$err = strtolower($redactor->clean($result['stderr']));
