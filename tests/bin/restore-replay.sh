@@ -38,6 +38,9 @@ CLIENT=$(command -v mariadb || command -v mysql) || exit 2
 REDFISH_RESTORE_DIR=$(mktemp -d) || exit 2
 export REDFISH_RESTORE_DIR
 trap 'find "$REDFISH_RESTORE_DIR" -delete' EXIT
+trap 'exit 1' HUP INT TERM
+# The fake BMC keeps its certificates in the temporary directory.
+export TMPDIR="$REDFISH_RESTORE_DIR"
 ROOT=$(pwd -P)
 fail=0
 
@@ -59,7 +62,7 @@ poll() {
 		busy=0
 		for f in /proc/[0-9]*/cmdline; do
 			case $(tr '\0' ' ' 2> /dev/null < "$f") in
-				*"$ROOT"/*poller_*.php* | *"$ROOT"/cmd.php* | *"$ROOT"/script_server.php*) busy=1 ;;
+				*" $ROOT"/*poller_*.php* | *" $ROOT"/cmd.php* | *" $ROOT"/script_server.php*) busy=1 ;;
 			esac
 		done
 		[ "$busy" -eq 0 ] && return 0
